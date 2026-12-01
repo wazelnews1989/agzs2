@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0A0C0F">
 <link rel="manifest" href="manifest.json">
+<script src="qrcode.js" defer></script>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -301,6 +302,42 @@ td.num{font-variant-numeric:tabular-nums} td.miss{color:var(--bad)} td.tot{font-
 .biz-row .biz-amt{text-align:right}
 .biz-del{min-height:48px;font-size:22px;padding:0;color:var(--muted)}
 
+/* бонусы: оператор */
+.loy-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.loy-btns .btn{flex-direction:column;gap:6px;min-height:96px;font-size:18px;line-height:1.2}
+.loy-btns .btn svg.i{font-size:30px;color:#FF8A7A}
+.qr-card{align-items:center;text-align:center}
+.qr-box{background:#fff;border-radius:18px;padding:10px;width:min(300px,100%);box-sizing:border-box;box-shadow:0 0 0 6px rgba(255,255,255,.06),0 12px 40px rgba(0,0,0,.5)}
+.qr-box svg{display:block;width:100%;height:auto}
+.qr-cap{font-size:20px;font-weight:700}
+.qr-meta{font-size:17px;color:var(--muted)} .qr-meta b{color:var(--ink)}
+.qr-wait{display:flex;align-items:center;gap:10px;font-size:16px;color:var(--muted)}
+.dot-pulse{width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(61,212,111,.6)}
+@media (prefers-reduced-motion: no-preference){.dot-pulse{animation:pulse 1.6s infinite}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(61,212,111,.55)}70%{box-shadow:0 0 0 12px rgba(61,212,111,0)}100%{box-shadow:0 0 0 0 rgba(61,212,111,0)}}
+.loy-client{flex-direction:row;align-items:center;gap:12px}
+.loy-client > svg.i{font-size:34px;color:#C9D0D8}
+.loy-client > div:nth-child(2){flex:1;display:flex;flex-direction:column;min-width:0}
+.loy-client b{font-size:20px}
+.loy-bal{display:flex;flex-direction:column;align-items:flex-end}
+.loy-bal b{font-size:28px;color:var(--ok)}
+
+/* бонусы: владелец */
+.cl-list{display:flex;flex-direction:column}
+.cl-row{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:12px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left;cursor:pointer;width:100%;color:var(--ink)}
+.cl-row:first-child{border-top:0}
+.cl-ava{width:44px;height:44px;border-radius:50%;background:linear-gradient(160deg,#3A2420,#22171A);color:#FF9A88;display:grid;place-items:center;font-weight:700;font-size:19px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.cl-mid{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cl-mid b{font-size:18px}
+.cl-mid .hint{font-size:14px}
+.cl-bal{display:flex;align-items:baseline;gap:4px}
+.cl-bal b{font-size:24px;color:var(--ok)}
+.rules-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rules-grid .field label{font-size:15px;font-weight:600;color:#C9D0D8}
+.rules-grid .txt{min-height:50px;font-size:19px}
+.bal-mini .row{align-items:center}
+.cl-row:active{transform:scale(.985)}
+
 </style>
 </head>
 <body>
@@ -314,7 +351,7 @@ const SLOTS = [
   { id: "18", label: "Вечер", time: "18:00", due: 18 },
   { id: "22", label: "Ночь",  time: "22:00", due: 22 },
 ];
-const APP_BUILD = "05.11.2026 15:11";
+const APP_BUILD = "01.12.2026 14:49";
 /** Если на сайте лежит новая версия, а браузер показал сохранённую старую — перезагрузиться на свежую. */
 async function checkUpdate(){
   try {
@@ -325,7 +362,7 @@ async function checkUpdate(){
     let tried = null; try { tried = sessionStorage.getItem("agzs.upd"); } catch(e){}
     if (tried === v) return;                       // уже пробовали — не зацикливаемся
     try { sessionStorage.setItem("agzs.upd", v); } catch(e){}
-    if (S.busy || Object.values(S.form || {}).some(x => x) || bizDirty()) return;   // не мешаем, если человек что-то вводит
+    if (S.busy || Object.values(S.form || {}).some(x => x) || bizDirty() || (S.la && S.la.step === "qr") || (S.lr && S.lr.step !== "code")) return;   // не мешаем, если человек что-то вводит
     location.replace(location.pathname + "?v=" + encodeURIComponent(v));
   } catch(e){}
 }
@@ -464,9 +501,13 @@ const ARGS = {
   deleteStation: (pin, id) => ({ pin, id }), deleteDelivery: (pin, id) => ({ pin, id }),
   subscribe: o => o, testPush: (pin, dev) => ({ pin, dev }), saveBiz: (pin, biz) => ({ pin, biz }),
   opStations: code => ({ code }), opRegister: o => o,
+  loyIssue: liters => ({ liters, sid: S.sid }), loyCodeStatus: code => ({ code, sid: S.sid }),
+  loyRedeemCheck: code => ({ code, sid: S.sid }), loyRedeem: (code, liters) => ({ code, liters, sid: S.sid }),
+  loyOwner: pin => ({ pin }), loyClientOps: (pin, cid) => ({ pin, cid }), loyAdjust: (pin, o) => ({ pin, ...o }),
+  loyBlock: (pin, cid, blocked) => ({ pin, cid, blocked }), loyResetPin: (pin, cid) => ({ pin, cid }), setLoyRules: (pin, rules) => ({ pin, rules }),
   setOpPin: (pin, code) => ({ pin, code }), setOwnerPin: (pin, code) => ({ pin, code }), reloadServer: pin => ({ pin }), revokeDevice: (pin, target) => ({ pin, target }), restoreDevice: (pin, target) => ({ pin, target }),
 };
-const OWNER_AUTO_PIN = ["getState", "submitReport", "addDelivery"];
+const OWNER_AUTO_PIN = ["getState", "submitReport", "addDelivery", "loyIssue", "loyCodeStatus", "loyRedeemCheck", "loyRedeem"];
 function setTok(t){ S.tok = t || null; lsSet("agzs.tok", S.tok); }
 async function call(fn, ...args){
   if (S.demo) return Demo.call(fn, args);
@@ -497,6 +538,7 @@ function applyState(st){
   S.stations = (st.stations || []).sort((a,b) => (a.createdAt||0) - (b.createdAt||0));
   S.reports = st.reports || []; S.deliveries = st.deliveries || [];
   if (st.vapid) S.vapid = st.vapid;
+  if (st.bonusDays) S.bonusDays = st.bonusDays;
   S.devices = st.devices || [];
   if (st.biz !== undefined){ S.biz = st.biz; S.bizHistory = st.bizHistory || []; if (!S.bizDraft && S.biz) S.bizDraft = JSON.parse(JSON.stringify(S.biz)); }
   if (st.mySid && !S.owner){ S.sid = st.mySid; lsSet("agzs.sid", S.sid); }
@@ -616,6 +658,10 @@ const IC = {
   truck: '<svg class="i" viewBox="0 0 24 24"><path d="M2 6h11v10H2zM13 10h4l3 3v3h-7"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>',
   send: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>',
   chev: '<svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  qr: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h3v-3"/></svg>',
+  gift: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8c-1.5-3-5-3.5-5-1.2C7 8 9 8 12 8Zm0 0c1.5-3 5-3.5 5-1.2C17 8 15 8 12 8Z"/></svg>',
+  users: '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.6 3.6-5.5 6.5-5.5s5.5 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.5.8 2.5 2.5 3 5.2"/></svg>',
+  user: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
   wallet: '<svg class="i" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><path d="M4 7.5V18a2 2 0 0 0 2 2h14V9H6.5A2.5 2.5 0 0 1 4 6.5"/><circle cx="16" cy="14.5" r="1.3"/></svg>',
 };
 /** Цвет уровня: тёмно-красный у дна → жёлтый к 30 % → ярко-зелёный к 100 %. */
@@ -655,22 +701,24 @@ function header(){
   const banner = S.demo ? `<div class="banner"><span>Пример: данные не сохраняются.</span></div>` : "";
   const ownerBtns = S.owner && S.mode === "owner" ? `<div class="head-btns">
       <button type="button" class="icon-btn" data-act="nav" data-v="settings" aria-label="Уведомления">${IC.bell}${S.push !== "on" ? '<span class="dot"></span>' : ""}</button>
-      <button type="button" class="icon-btn" data-act="nav" data-v="settings" aria-label="Настройки">${IC.sliders}</button></div>` : "";
+      <button type="button" class="icon-btn" data-act="nav" data-v="settings" aria-label="Настройки">${IC.gear}</button></div>` : "";
   return `<div class="top"><div class="brand"><img class="logo" src="logo.png" alt="АГЗС · отчёты" width="188" height="48"></div>${ownerBtns}</div>${seg}${banner}`;
 }
 function heroTitle(sub, title, short){
   return `<div class="hero-title${short ? " short" : ""}"><span class="d">${esc(sub)}</span><h1>${esc(title)}</h1></div>`;
 }
 let lastView = null;
-const NAV = [["home", "Сводка"], ["stations", "Заправки"], ["analytics", "Аналитика"], ["biz", "Оборот"], ["settings", "Настройки"]];
+const NAV = [["home", "Сводка"], ["stations", "Заправки"], ["analytics", "Аналитика"], ["clients", "Клиенты"], ["biz", "Оборот"]];
+const navOf = v => v === "detail" || v === "add" ? "stations" : v === "client" ? "clients" : v;
 /** Меню рисуется один раз и дальше только переключается — так «капля» плавно перетекает между разделами. */
 function updateNav(show){
   const host = document.getElementById("navHost");
   if (!show){ host.innerHTML = ""; return; }
   if (!host.querySelector(".nav")) host.innerHTML = navBar();
-  const v = S.view === "detail" || S.view === "add" ? "stations" : S.view;
-  const idx = Math.max(0, NAV.findIndex(n => n[0] === v));
-  host.querySelectorAll(".nav button").forEach((b, i) => { if (i === idx) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  const v = navOf(S.view);
+  const found = NAV.findIndex(n => n[0] === v), idx = Math.max(0, found);
+  host.querySelector(".nav-pill").style.opacity = found < 0 ? "0" : "";
+  host.querySelectorAll(".nav button").forEach((b, i) => { if (i === found) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   const pill = host.querySelector(".nav-pill");
   if (pill.dataset.i !== String(idx)){
     const first = pill.dataset.i == null;
@@ -682,9 +730,9 @@ function updateNav(show){
   }
 }
 function navBar(){
-  const v = S.view === "detail" || S.view === "add" ? "stations" : S.view;
+  const v = navOf(S.view);
   const b = (id, ic, label) => `<button type="button" data-act="nav" data-v="${id}" ${v === id ? 'aria-current="page"' : ""}>${ic}<span>${label}</span></button>`;
-  return `<nav class="nav" aria-label="Разделы"><div class="nav-in"><span class="nav-pill" aria-hidden="true"></span>${b("home", IC.home, "Сводка")}${b("stations", IC.pump, "Заправки")}${b("analytics", IC.chart, "Аналитика")}${b("biz", IC.wallet, "Оборот")}${b("settings", IC.gear, "Настройки")}</div></nav>`;
+  return `<nav class="nav" aria-label="Разделы"><div class="nav-in"><span class="nav-pill" aria-hidden="true"></span>${b("home", IC.home, "Сводка")}${b("stations", IC.pump, "Заправки")}${b("analytics", IC.chart, "Аналитика")}${b("clients", IC.users, "Клиенты")}${b("biz", IC.wallet, "Оборот")}</div></nav>`;
 }
 function footer(){
   if (S.owner) return "";
@@ -704,6 +752,8 @@ function operatorView(){
   }
   if (S.flash) return flashView(st);
   if (S.view === "delivery") return deliveryView(st);
+  if (S.view === "loyAcc") return loyAccView(st);
+  if (S.view === "loyRed") return loyRedView(st);
 
   const now = new Date(), date = workDate(now);
   const slotId = S.opSlot || autoSlot(now);
@@ -735,6 +785,14 @@ function operatorView(){
     ${S.err ? `<div class="msg bad" role="alert">${esc(S.err)}</div>` : ""}
     <button type="submit" class="btn btn-main" ${S.busy ? "disabled" : ""}>${S.busy ? "Отправляю…" : S.confirm === "big" ? "Да, всё верно — отправить" : `${IC.send} Отправить сводку «${slot.label}»`}</button>
   </form>
+  <div class="card loy-op">
+    <div class="card-h">${IC.gift} Бонусы клиентам</div>
+    <div class="loy-btns">
+      <button type="button" class="btn btn-soft" data-act="loyAccOpen">${IC.qr}<span>Начислить<br>по QR</span></button>
+      <button type="button" class="btn btn-soft" data-act="loyRedOpen">${IC.gift}<span>Списать<br>бонусы</span></button>
+    </div>
+    ${bonusTodayLine(st)}
+  </div>
   <button type="button" class="btn btn-soft" data-act="openDelivery">${IC.truck} Приехал газовоз</button>
   ${installCard()}${S.push === "on" ? pushCard(false) : ""}
   ${syncLine()}${footer()}`;
@@ -754,6 +812,99 @@ function updateCalc(){
   const st = S.stations.find(s => s.id === S.sid); const el = document.getElementById("calc"); if (!st || !el) return;
   const slotId = S.opSlot || autoSlot();
   el.innerHTML = calcHtml(shiftBounds(stReports(st.id), workDate(), slotId), slotId === "08");
+}
+/* ---------- бонусы: экраны оператора ---------- */
+function bonusTodayLine(st){
+  const v = ((S.bonusDays || {})[st.id] || {})[curWorkDay()];
+  return v ? `<div class="hint" style="font-size:15px">Сегодня выдано бонусом: <b class="num" style="color:var(--ink)">${fmt(v)} л</b> — эти литры без оплаты.</div>` : "";
+}
+function clubUrl(code){ return location.origin + location.pathname.replace(/[^/]*$/, "") + "club.html#c=" + encodeURIComponent(code); }
+function qrSvg(text){
+  if (typeof qrcode !== "function") return `<div class="msg warn">Не загрузился модуль QR. Обновите страницу.</div>`;
+  const q = qrcode(0, "M"); q.addData(text); q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+}
+function stopLoyPoll(){ if (S.loyPoll){ clearInterval(S.loyPoll); S.loyPoll = null; } }
+function loyAccView(st){
+  const a = S.la || { step: "input" };
+  const back = `<button type="button" class="link back" data-act="loyClose">← Назад</button>`;
+  if (a.step === "qr"){
+    const left = Math.max(0, Math.round((a.exp - Date.now()) / 1000));
+    return `${back}<h1 style="font-size:28px">Покажите клиенту</h1>
+    <div class="card qr-card">
+      <div class="qr-box">${qrSvg(clubUrl(a.code))}</div>
+      <div class="qr-cap">Клиент наводит камеру телефона на код</div>
+      <div class="qr-meta"><b class="num">${fmt(a.liters, 2)} л</b> · код действует ещё <b class="num" id="qrLeft">${Math.floor(left / 60)}:${pad(left % 60)}</b></div>
+      <div class="qr-wait"><span class="dot-pulse"></span>Ждём, когда клиент отсканирует…</div>
+    </div>
+    <button type="button" class="btn btn-soft" data-act="loyClose">Отмена</button>`;
+  }
+  if (a.step === "done"){
+    const r = a.result || {};
+    return `<div class="card done">
+      <div class="check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#06210F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <h1 style="font-size:28px">${esc(r.name || "Клиент")}</h1>
+      <p style="margin:0;font-size:22px">${r.bonus ? `+${fmt(r.bonus)} л в подарок` : `${fmt(r.liters, 2)} л в копилке`}</p>
+      <p class="hint" style="margin:0">На счёте <b class="num">${fmt(r.bal)} л</b> · до следующего литра ${fmt(r.carry, 1)} из ${fmt(r.rate)} л</p>
+      <button type="button" class="btn btn-ok" data-act="loyClose">Готово</button></div>`;
+  }
+  if (a.step === "expired"){
+    return `${back}<div class="card empty"><h2>Код устарел</h2><p class="hint" style="margin:0">Клиент не успел отсканировать за 10 минут.</p>
+      <button type="button" class="btn btn-main" data-act="loyAccRetry">Показать новый код</button></div>`;
+  }
+  return `${back}<h1 style="font-size:28px">Начислить бонусы</h1>
+  <form class="card" data-submit="loyAcc" novalidate>
+    <div class="field"><label for="laL">Сколько литров залили</label>
+      <p class="hint" style="margin:0">Цифра с колонки за эту заправку. За каждые 30 л клиент получит 1 л.</p>
+      <input id="laL" class="meter" data-f="laL" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(S.form.laL || "")}"></div>
+    ${S.err ? `<div class="msg bad" role="alert">${esc(S.err)}</div>` : ""}
+    <button type="submit" class="btn btn-main" ${S.busy ? "disabled" : ""}>${S.busy ? "Готовлю код…" : `${IC.qr} Показать QR-код`}</button>
+  </form>`;
+}
+function loyRedView(st){
+  const r = S.lr || { step: "code" };
+  const back = `<button type="button" class="link back" data-act="loyClose">← Назад</button>`;
+  if (r.step === "done"){
+    return `<div class="card done">
+      <div class="check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#06210F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <h1 style="font-size:28px">Залейте ${fmt(r.liters)} л бесплатно</h1>
+      <p style="margin:0;font-size:20px">${esc(r.name)}</p>
+      <p class="hint" style="margin:0">Осталось бонусов: <b class="num">${fmt(r.bal)} л</b></p>
+      <button type="button" class="btn btn-ok" data-act="loyClose">Готово</button></div>`;
+  }
+  if (r.step === "liters"){
+    return `${back}<h1 style="font-size:28px">Списать бонусы</h1>
+    <div class="card loy-client">${IC.user}<div><b>${esc(r.name)}</b><span class="hint num">${esc(r.phone)}</span></div><div class="loy-bal"><b class="num">${fmt(r.bal)} л</b><span class="hint">бонусов</span></div></div>
+    <form class="card" data-submit="loyRed" novalidate>
+      <div class="field"><label for="lrL">Сколько литров залить бесплатно</label>
+        <p class="hint" style="margin:0">От ${fmt(r.min)} до ${fmt(r.bal)} л, целым числом.</p>
+        <input id="lrL" class="meter" data-f="lrL" inputmode="numeric" autocomplete="off" placeholder="${fmt(r.min)}" value="${esc(S.form.lrL || "")}"></div>
+      ${S.err ? `<div class="msg bad" role="alert">${esc(S.err)}</div>` : ""}
+      <button type="submit" class="btn btn-main" ${S.busy ? "disabled" : ""}>${S.busy ? "Списываю…" : "Списать"}</button>
+    </form>`;
+  }
+  return `${back}<h1 style="font-size:28px">Списать бонусы</h1>
+  <form class="card" data-submit="loyCode" novalidate>
+    <div class="field"><label for="lrC">Код из телефона клиента</label>
+      <p class="hint" style="margin:0">Клиент открывает свой кабинет, нажимает «Списать литры» и показывает 6 цифр.</p>
+      <input id="lrC" class="meter" data-f="lrC" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="000000" value="${esc(S.form.lrC || "")}"></div>
+    ${S.err ? `<div class="msg bad" role="alert">${esc(S.err)}</div>` : ""}
+    <button type="submit" class="btn btn-main" ${S.busy ? "disabled" : ""}>${S.busy ? "Проверяю…" : "Проверить код"}</button>
+  </form>`;
+}
+function startLoyPoll(){
+  stopLoyPoll();
+  S.loyPoll = setInterval(async () => {
+    const a = S.la; if (!a || a.step !== "qr"){ stopLoyPoll(); return; }
+    const left = Math.max(0, Math.round((a.exp - Date.now()) / 1000));
+    const el = document.getElementById("qrLeft"); if (el) el.textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
+    if (S.loyBusy) return; S.loyBusy = true;
+    try {
+      const st = await call("loyCodeStatus", a.code);
+      if (st.status === "used"){ a.step = "done"; a.result = st.result; stopLoyPoll(); render(); }
+      else if (st.status === "expired" || left <= 0){ a.step = "expired"; stopLoyPoll(); render(); }
+    } catch(e){} finally { S.loyBusy = false; }
+  }, 2500);
 }
 function deliveryView(st){
   return `<button type="button" class="link back" data-act="home">← Назад</button>
@@ -847,6 +998,8 @@ function dayLiters(sid, day){
   for (const r of stReports(sid)) if (r.slot !== "08" && r.date === day && (!best || SLOT_RANK[r.slot] > SLOT_RANK[best.slot])) best = r;
   return best ? { v: best.value, closed: false } : null;
 }
+/** Литры, выданные бонусом за рабочие сутки: прошли через колонку, но без денег. */
+const bonusL = (sid, day) => ((S.bonusDays || {})[sid] || {})[day] || 0;
 const priceOf = st => Number(st && st.price) > 0 ? Number(st.price) : null;
 const dm = key => { const [, m, d] = key.split("-"); return `${Number(d)}.${m}`; };
 /** Выручка за закрытые сутки: литры × цена и безнал из утренней сводки. */
@@ -856,7 +1009,7 @@ function closedDay(day, sid){
     if (sid && st.id !== sid) continue;
     const m = findRep(st.id, shiftDate(day, 1), "08");
     if (!m) continue;
-    any = true; liters += m.value; rev += m.value * (priceOf(st) || 0);
+    any = true; liters += m.value; rev += (m.value - bonusL(st.id, day)) * (priceOf(st) || 0);
     if (m.card != null){ card += m.card; anyCard = true; }
   }
   return any ? { rev, card: anyCard ? card : null, liters } : null;
@@ -877,9 +1030,9 @@ function todayVsYesterday(){
     for (const r of stReports(st.id)) if (r.slot !== "08" && r.date === today && (!best || SLOT_RANK[r.slot] > SLOT_RANK[best.slot])) best = r;
     const p = priceOf(st) || 0;
     if (!best) continue;
-    lt += best.value; rt += best.value * p;
+    lt += best.value; rt += (best.value - bonusL(st.id, today)) * p;
     const y = findRep(st.id, yday, best.slot);
-    if (y){ ly += y.value; ry += y.value * p; cmp = true; }
+    if (y){ ly += y.value; ry += (y.value - bonusL(st.id, yday)) * p; cmp = true; }
   }
   return { lt, rt, dl: cmp && ly ? (lt / ly - 1) * 100 : null, dr: cmp && ry ? (rt / ry - 1) * 100 : null };
 }
@@ -908,7 +1061,7 @@ function networkDays(n, sid){
     for (const st of S.stations){
       if (sid && st.id !== sid) continue;
       const x = dayLiters(st.id, d);
-      if (x){ any = true; l += x.v; r += x.v * (priceOf(st) || 0); }
+      if (x){ any = true; l += x.v; r += (x.v - bonusL(st.id, d)) * (priceOf(st) || 0); }
     }
     out.push({ d, l: any ? l : null, r: any ? r : null, today: i === 0 });
   }
@@ -922,6 +1075,8 @@ function ownerView(){
   if (S.view === "stations") return stationsView();
   if (S.view === "analytics") return analyticsView();
   if (S.view === "biz") return bizView();
+  if (S.view === "clients") return clientsView();
+  if (S.view === "client") return clientView();
   const date = workDate();
   const warn = (S.settings && S.settings.defaultPin ? `<div class="msg warn">Вы используете PIN 1234. Смените его в «Настройках».</div>` : "")
     + (S.push !== "on" ? pushCard(true) : "");
@@ -1045,6 +1200,106 @@ function updateBizTotals(){
   for (const [g, , sign] of BIZ_GROUPS) set("bz-" + g, (sign < 0 ? "− " : "") + fmt(Math.round(t[g])) + " ₽");
   const d = document.getElementById("bz-dirty"); if (d) d.innerHTML = bizDirty() ? '<span class="dirty">Есть несохранённые изменения</span>' : "Сохранено";
 }
+/* ---------- программа лояльности: владелец ---------- */
+function loyRows(){
+  const L = S.loy; if (!L) return [];
+  const sid = S.loySid || null, names = {}; S.stations.forEach(s => { names[s.id] = s.name; });
+  const by = {};
+  for (const a of L.accounts){
+    if (sid && a.sid !== sid) continue;
+    const r = by[a.cid] = by[a.cid] || { cid: a.cid, bal: 0, bought: 0, earned: 0, spent: 0, burned: 0, last: 0, sids: [], money: 0 };
+    r.bal += a.bal; r.bought += a.bought; r.earned += a.earned; r.spent += a.spent; r.burned += a.burned; r.last = Math.max(r.last, a.last || 0);
+    r.money += a.bal * (priceOf(S.stations.find(s => s.id === a.sid)) || 0);
+    if (names[a.sid]) r.sids.push(names[a.sid]);
+  }
+  return L.clients.filter(c => by[c.id]).map(c => ({ ...c, ...by[c.id] }));
+}
+function clientsView(){
+  const L = S.loy;
+  if (!L) return `${heroTitle("Программа лояльности", "Клиенты", true)}<div class="loading">Загрузка…</div>`;
+  const sid = S.loySid || null, rows = loyRows();
+  const weekAgo = Date.now() - 7 * 86400000;
+  const tot = rows.reduce((a, r) => ({ bal: a.bal + r.bal, money: a.money + r.money, earned: a.earned + r.earned, spent: a.spent + r.spent, burned: a.burned + r.burned, bought: a.bought + r.bought }),
+    { bal: 0, money: 0, earned: 0, spent: 0, burned: 0, bought: 0 });
+  const fresh = rows.filter(r => r.at >= weekAgo).length;
+  const q = String(S.form.loyQ || "").trim().toLowerCase(), qd = q.replace(/\D/g, "");
+  const list = rows.filter(r => !q || r.name.toLowerCase().includes(q) || (qd.length >= 3 && r.phone.replace(/\D/g, "").includes(qd)))
+    .sort((a, b) => (b.last || b.at) - (a.last || a.at));
+  const chips = S.stations.length > 1 ? `<div class="fchips">${[["", "Все заправки"]].concat(S.stations.map(x => [x.id, x.name])).map(([id, nm]) =>
+    `<button type="button" data-act="loySid" data-sid="${esc(id)}" aria-pressed="${(sid || "") === id}">${esc(nm)}</button>`).join("")}</div>` : "";
+  const items = list.map(r => `<button type="button" class="cl-row" data-act="loyOpen" data-cid="${esc(r.cid)}">
+      <span class="cl-ava">${esc((r.name || "?").trim()[0] || "?").toUpperCase()}</span>
+      <span class="cl-mid"><b>${esc(r.name)}${r.blocked ? ' <span class="badge">заблокирован</span>' : ""}</b>
+        <span class="hint num">${esc(r.phone)}</span>
+        <span class="hint">${sid ? "" : esc(r.sids.join(", ")) + " · "}куплено ${fmt(r.bought)} л · списано ${fmt(r.spent)} л${r.last ? " · был " + esc(whenStr(r.last)) : ""}</span></span>
+      <span class="cl-bal"><b class="num">${fmt(r.bal)}</b><span class="hint">л</span></span></button>`).join("");
+  const devs = (L.devStats || []).filter(d => !sid || d.sid === sid).sort((a, b) => b.liters - a.liters);
+  const nm = id => (S.stations.find(s => s.id === id) || {}).name || "";
+  const devCard = devs.length ? `<div class="card"><div class="card-h">Начисления по телефонам операторов</div><div class="kv">${devs.map(d =>
+    `<div><span>${esc(d.who || "Оператор")}<small class="hint" style="display:block;text-align:left;font-weight:400">${esc(nm(d.sid))} · последний ${esc(whenStr(d.last))}</small></span><b class="num" style="font-size:18px">${fmt(d.n)} QR<small><span class="cmp">${fmt(d.liters)} л · +${fmt(d.bonus)} л бонусов</span></small></b></div>`).join("")}</div></div>` : "";
+  const R = L.rules;
+  const rf = (k, label) => `<div class="field"><label for="lr_${k}">${label}</label><input id="lr_${k}" class="txt num" data-f="lr_${k}" inputmode="numeric" value="${esc(S.form["lr_" + k] ?? R[k])}"></div>`;
+  return `${heroTitle(sid ? nm(sid) : "Вся сеть", "Клиенты", true)}
+    ${chips}
+    <div class="tiles">
+      <div class="tile">${IC.users}<div><div class="k">Клиентов</div><div class="v num">${fmt(rows.length)}</div><div class="cmp">${fresh ? `<span class="up">+${fresh}</span> за неделю` : "новых за неделю нет"}</div></div></div>
+      <div class="tile">${IC.gift}<div><div class="k">Должны клиентам</div><div class="v num">${fmt(tot.bal)} л</div><div class="cmp">${tot.money ? "≈ " + fmt(Math.round(tot.money)) + " ₽" : "несписанные бонусы"}</div></div></div>
+    </div>
+    <div class="card"><div class="kv">
+      <div><span>Куплено по программе</span><b class="num">${fmt(tot.bought)} л</b></div>
+      <div><span>Начислено бонусов</span><b class="num">${fmt(tot.earned)} л</b></div>
+      <div><span>Списано (залито бесплатно)</span><b class="num">${fmt(tot.spent)} л</b></div>
+      <div><span>Сгорело</span><b class="num">${fmt(tot.burned)} л</b></div>
+    </div></div>
+    <div class="card">
+      <div class="field"><label for="loyQ" class="label" style="font-size:14px">Поиск по имени или телефону</label>
+        <input id="loyQ" class="txt" data-f="loyQ" autocomplete="off" placeholder="Например, Сергей или 4567" value="${esc(S.form.loyQ || "")}"></div>
+      <div class="cl-list">${items || `<div class="hint">${rows.length ? "Никого не нашлось." : "Пока никто не зарегистрировался. Клиент попадает сюда, когда отсканирует QR-код оператора."}</div>`}</div>
+    </div>
+    ${devCard}
+    <form class="card" data-submit="loyRules" novalidate><div class="card-h">Правила программы</div>
+      <div class="rules-grid">${rf("rate", "Литров за 1 бонусный литр")}${rf("minRedeem", "Списание от, л")}${rf("expireDays", "Сгорают через, дней без визитов")}${rf("maxLiters", "Максимум литров в одном QR")}${rf("maxPerDay", "Начислений клиенту в сутки")}</div>
+      ${S.err ? `<div class="msg bad" role="alert">${esc(S.err)}</div>` : ""}${S.note ? `<div class="msg ok">${esc(S.note)}</div>` : ""}
+      <button type="submit" class="btn btn-soft" ${S.busy ? "disabled" : ""}>Сохранить правила</button>
+      <p class="hint" style="margin:0;font-size:14px">Ссылка на кабинет клиента: <b>${esc(location.origin + location.pathname.replace(/[^/]*$/, "") + "club.html")}</b></p></form>
+    <button type="button" class="link" data-act="loyReload" style="align-self:center">Обновить данные</button>`;
+}
+function clientView(){
+  const L = S.loy, c = L && L.clients.find(x => x.id === S.loyCid);
+  if (!c) { S.view = "clients"; return clientsView(); }
+  const names = {}; S.stations.forEach(s => { names[s.id] = s.name; });
+  const accs = L.accounts.filter(a => a.cid === c.id && names[a.sid]);
+  const ops = S.loyOps || [];
+  const typeTxt = o => o.type === "accrue" ? `Заправка ${fmt(o.liters, 2)} л` : o.type === "redeem" ? "Списание" : `Корректировка${o.note ? ": " + esc(o.note) : ""}`;
+  const accCards = accs.map(a => `<div class="card bal-mini">
+      <div class="row"><b style="font-size:20px">${esc(names[a.sid])}</b><b class="num" style="font-size:28px;color:var(--ok)">${fmt(a.bal)} л</b></div>
+      <div class="kv">
+        <div><span>Куплено литров</span><b class="num">${fmt(a.bought)} л</b></div>
+        <div><span>Начислено / списано</span><b class="num">${fmt(a.earned)} / ${fmt(a.spent)} л</b></div>
+        <div><span>До следующего литра</span><b class="num">${fmt(a.carry, 1)} из ${fmt(L.rules.rate)} л</b></div>
+        ${a.burned ? `<div><span>Сгорело</span><b class="num">${fmt(a.burned)} л</b></div>` : ""}
+        ${a.adjusted ? `<div><span>Корректировки</span><b class="num">${a.adjusted > 0 ? "+" : ""}${fmt(a.adjusted)} л</b></div>` : ""}
+        <div><span>Последний визит</span><b class="num" style="font-size:17px">${a.last ? esc(whenStr(a.last)) : "—"}</b></div>
+        ${a.expiresAt ? `<div><span>Сгорят</span><b class="num" style="font-size:17px">${esc(dayShort(dkey(new Date(a.expiresAt))))}</b></div>` : ""}
+      </div></div>`).join("");
+  const c2 = S.confirm;
+  return `<button type="button" class="link back" data-act="nav" data-v="clients">← Все клиенты</button>
+    <div class="card loy-client">${IC.user}<div><b>${esc(c.name)}</b><span class="hint num">${esc(c.phone)}</span><span class="hint">с ${esc(dayShort(dkey(new Date(c.at))))}${c.homeSid && names[c.homeSid] ? " · " + esc(names[c.homeSid]) : ""}</span></div>
+      ${c.blocked ? '<span class="badge">заблокирован</span>' : ""}</div>
+    ${accCards || `<div class="card"><div class="hint">Начислений пока не было.</div></div>`}
+    <div class="card"><div class="card-h">История</div>${S.loyOps == null ? `<div class="hint">Загрузка…</div>` : ops.length ? `<div class="kv">${ops.map(o =>
+      `<div><span>${typeTxt(o)}<small class="hint" style="display:block;text-align:left;font-weight:400">${esc(names[o.sid] || "")} · ${esc(whenStr(o.t))}${o.who ? " · " + esc(o.who) : ""}</small></span><b class="num" style="font-size:18px;color:${o.bonus > 0 ? "var(--ok)" : o.bonus < 0 ? "#FF8A7A" : "var(--muted)"}">${o.bonus > 0 ? "+" : o.bonus < 0 ? "−" : ""}${fmt(Math.abs(o.bonus))} л</b></div>`).join("")}</div>` : `<div class="hint">Операций нет.</div>`}</div>
+    <form class="card" data-submit="loyAdj" novalidate><div class="card-h">Скорректировать баланс</div>
+      ${S.stations.length > 1 ? `<div class="fchips">${S.stations.map(x => `<button type="button" data-act="loyAdjSid" data-sid="${esc(x.id)}" aria-pressed="${(S.form.adjSid || (accs[0] && accs[0].sid) || S.stations[0].id) === x.id}">${esc(x.name)}</button>`).join("")}</div>` : ""}
+      <div class="field"><label for="adjD">Сколько литров добавить или убрать</label><p class="hint" style="margin:0">Например 5 или −5.</p>
+        <input id="adjD" class="txt num" data-f="adjD" inputmode="text" autocomplete="off" value="${esc(S.form.adjD || "")}"></div>
+      <div class="field"><label for="adjN">Причина</label><input id="adjN" class="txt" data-f="adjN" autocomplete="off" placeholder="Например, компенсация" value="${esc(S.form.adjN || "")}"></div>
+      ${S.err ? `<div class="msg bad" role="alert">${esc(S.err)}</div>` : ""}${S.note ? `<div class="msg ok">${esc(S.note)}</div>` : ""}
+      <button type="submit" class="btn btn-soft" ${S.busy ? "disabled" : ""}>Сохранить корректировку</button></form>
+    <button type="button" class="btn ${c.blocked ? "btn-soft" : "btn-danger"}" data-act="loyBlock">${c.blocked ? "Разблокировать" : c2 === "blk" ? "Точно заблокировать? Нажмите ещё раз" : "Заблокировать клиента"}</button>
+    <button type="button" class="btn btn-soft" data-act="loyResetPin">${c2 === "rpin" ? "Точно сбросить ПИН? Нажмите ещё раз" : "Сбросить ПИН клиента"}</button>
+    <p class="hint" style="margin:0;font-size:14px">Заблокированный клиент не сможет копить и списывать бонусы. Если клиент забыл ПИН — сбросьте его: при следующем входе по своему номеру клиент придумает новый.</p>`;
+}
 function stationsView(){
   const date = workDate();
   const cards = S.stations.map(st => {
@@ -1056,7 +1311,7 @@ function stationsView(){
       <div class="st-head"><span class="st-name">${esc(st.name)}</span><span class="st-total num">${fmt(today)} л</span></div>
       <div class="tank-line">В бочке ≈ <b class="num">${fmt(Math.max(0, st.tank))} л</b>${pct != null ? ` · ${fmt(pct)} %` : ""}${days != null ? ` · ≈ ${days} ${daysWord(days)}` : ""} ${pct != null && pct < LOW_PCT ? `<span class="badge">Мало газа</span>` : ""}</div>
       ${gauge(st, true)}
-      <div class="tank-line">${p ? `Цена <b class="num">${fmt(p, 2)} ₽/л</b> · выручка с 8:00 <b class="num">${fmt(Math.round(today * p))} ₽</b>` : "Цена литра не указана"}</div>
+      <div class="tank-line">${p ? `Цена <b class="num">${fmt(p, 2)} ₽/л</b> · выручка с 8:00 <b class="num">${fmt(Math.round((today - bonusL(st.id, curWorkDay())) * p))} ₽</b>${bonusL(st.id, curWorkDay()) ? ` · бонусом ${fmt(bonusL(st.id, curWorkDay()))} л` : ""}` : "Цена литра не указана"}</div>
       ${m ? `<div class="tank-line">Утром: бочка <b class="num">${fmt(m.tank)} л</b>${diff != null ? `, расчёт ${fmt(Math.round(m.expected))} л <span class="${Math.abs(diff) >= 50 ? "badge" : "num"}">${diff > 0 ? "+" : ""}${fmt(diff)} л</span>` : ""} · касса <b class="num">${fmt(m.cash)} ₽</b>${m.card != null ? ` · безнал <b class="num">${fmt(m.card)} ₽</b>` : ""}</div>` : ""}
     </button>`;
   }).join("");
@@ -1079,6 +1334,7 @@ function analyticsView(){
       for (const s2 of stList){
         const r = slot === "08" ? findRep(s2.id, shiftDate(d, 1), "08") : findRep(s2.id, d, slot);
         if (r && r.sold != null){ v += r.sold; any = true; curR += r.sold * (priceOf(s2) || 0); }
+        if (slot === "08") curR -= bonusL(s2.id, d) * (priceOf(s2) || 0);
       }
       bars.push(any ? v : null); labels.push(lab); if (any) curL += v;
     }
@@ -1279,8 +1535,25 @@ const A = {
   unpick(){ S.sid = null; lsSet("agzs.sid", null); },
   slot(d){ S.opSlot = d.slot; S.form.liters = S.form.tank = S.form.cash = S.form.card = ""; S.confirm = null; S.err = null; },
   nav(d){ S.view = d.v; S.mode = "owner"; S.err = null; S.note = null; S.confirm = null; S.form = {}; top0();
-    if (d.v === "settings") return run(async () => { S.settings = await call("getSettings", S.pin); }); },
+    if (d.v === "settings") return run(async () => { S.settings = await call("getSettings", S.pin); });
+    if (d.v === "clients") return run(async () => { S.loy = await call("loyOwner", S.pin); }); },
   anPer(d){ S.anPer = d.p; },
+  loySid(d){ S.loySid = d.sid || null; },
+  loyReload(){ return run(async () => { S.loy = await call("loyOwner", S.pin); applyState(await call("getState")); }); },
+  loyOpen(d){ S.view = "client"; S.loyCid = d.cid; S.loyOps = null; S.form = {}; S.err = null; S.note = null; S.confirm = null; top0();
+    return run(async () => { S.loyOps = await call("loyClientOps", S.pin, d.cid); }); },
+  loyAdjSid(d){ S.form.adjSid = d.sid; },
+  loyBlock(){
+    const c = S.loy.clients.find(x => x.id === S.loyCid); if (!c) return;
+    if (!c.blocked && S.confirm !== "blk"){ S.confirm = "blk"; return; }
+    S.confirm = null;
+    return run(async () => { S.loy = await call("loyBlock", S.pin, c.id, !c.blocked); S.note = c.blocked ? "Клиент разблокирован." : "Клиент заблокирован."; });
+  },
+  loyResetPin(){
+    if (S.confirm !== "rpin"){ S.confirm = "rpin"; return; }
+    S.confirm = null;
+    return run(async () => { S.loy = await call("loyResetPin", S.pin, S.loyCid); S.note = "ПИН сброшен. При входе клиент придумает новый."; });
+  },
   bizAdd(d){ S.bizDraft[d.g] = S.bizDraft[d.g] || []; const id = "r" + Date.now().toString(36); S.bizDraft[d.g].push({ id, name: "", amount: 0 }); S.note = null;
     setTimeout(() => { const el = document.getElementById(`bn-${d.g}-${id}`); if (el) el.focus(); }, 30); },
   bizDel(d){ S.bizDraft[d.g] = (S.bizDraft[d.g] || []).filter(r => r.id !== d.id); S.note = null; },
@@ -1292,6 +1565,10 @@ const A = {
   home(){ S.view = "home"; S.err = null; S.note = null; S.confirm = null; S.form = {}; top0(); },
   reload(){ S.loadErr = null; S.push = pushStatus(); if (S.push === "on") quietSync(); refresh(); return Promise.resolve(); },
   openDelivery(){ S.view = "delivery"; S.form.dl = ""; S.err = null; },
+  loyAccOpen(){ S.view = "loyAcc"; S.la = { step: "input" }; S.form.laL = ""; S.err = null; top0(); },
+  loyRedOpen(){ S.view = "loyRed"; S.lr = { step: "code" }; S.form.lrC = ""; S.form.lrL = ""; S.err = null; top0(); },
+  loyClose(){ stopLoyPoll(); S.la = null; S.lr = null; S.view = "home"; S.err = null; top0(); refresh(); },
+  loyAccRetry(){ const L = S.la && S.la.liters; S.la = { step: "input" }; S.form.laL = L ? String(L) : ""; return SUBMIT.loyAcc(); },
   done(){ S.flash = null; S.view = "home"; S.opSlot = null; top0(); },
   login(){ S.view = "login"; S.form.pinIn = ""; S.err = null; top0(); },
   detail(d){ S.view = "detail"; S.detailSid = d.sid; S.form = {}; S.err = null; S.confirm = null; top0(); },
@@ -1358,6 +1635,32 @@ const SUBMIT = {
       S.flash = { type: "report", liters: v, cash, card, morning }; S.form.liters = S.form.tank = S.form.cash = S.form.card = ""; top0();
     });
   },
+  loyAcc(){
+    const v = parseNum(S.form.laL);
+    if (!Number.isFinite(v) || v <= 0){ S.err = "Введите, сколько литров залили."; render(); return; }
+    return run(async () => {
+      const r = await call("loyIssue", v);
+      S.la = { step: "qr", code: r.code, exp: r.exp, liters: r.liters };
+      startLoyPoll(); top0();
+    });
+  },
+  loyCode(){
+    const c = String(S.form.lrC || "").replace(/\D/g, "");
+    if (c.length !== 6){ S.err = "Код — 6 цифр."; render(); return; }
+    return run(async () => {
+      const r = await call("loyRedeemCheck", c);
+      S.lr = { step: "liters", code: c, ...r };
+      if (r.bal < r.min) S.err = `У клиента ${fmt(r.bal)} л — списать можно от ${fmt(r.min)} л.`;
+    });
+  },
+  loyRed(){
+    const r = S.lr, v = parseNum(S.form.lrL);
+    if (!Number.isFinite(v) || v !== Math.round(v) || v < r.min || v > r.bal){ S.err = `Введите целое число от ${fmt(r.min)} до ${fmt(r.bal)}.`; render(); return; }
+    return run(async () => {
+      const res = await call("loyRedeem", r.code, v);
+      S.lr = { step: "done", ...res }; S.form.lrL = ""; S.form.lrC = ""; top0();
+    });
+  },
   delivery(){
     const st = S.stations.find(s => s.id === S.sid); if (!st) return;
     const v = parseNum(S.form.dl);
@@ -1385,6 +1688,21 @@ const SUBMIT = {
     return run(async () => {
       const list = await call("opStations", code);
       S.opl = { step: "pick", code, stations: list }; S.form = {}; top0();
+    });
+  },
+  loyRules(){
+    const R = {}; for (const k of ["rate", "minRedeem", "expireDays", "maxLiters", "maxPerDay"]){ const v = S.form["lr_" + k]; if (v != null && v !== "") R[k] = parseNum(v); }
+    return run(async () => { S.loy = await call("setLoyRules", S.pin, R); for (const k in S.form) if (k.startsWith("lr_")) delete S.form[k]; S.note = "Правила сохранены."; });
+  },
+  loyAdj(){
+    const accs = S.loy.accounts.filter(a => a.cid === S.loyCid);
+    const sid = S.form.adjSid || (accs[0] && accs[0].sid) || (S.stations[0] && S.stations[0].id);
+    const d = parseNum(String(S.form.adjD || "").replace("−", "-")), note = String(S.form.adjN || "").trim();
+    if (!Number.isFinite(d) || !d || d !== Math.round(d)){ S.err = "Введите целое число литров, например 5 или -5."; render(); return; }
+    if (!note){ S.err = "Напишите причину."; render(); return; }
+    return run(async () => {
+      S.loy = await call("loyAdjust", S.pin, { cid: S.loyCid, sid, delta: d, note });
+      S.loyOps = await call("loyClientOps", S.pin, S.loyCid); S.form.adjD = ""; S.form.adjN = ""; S.note = "Баланс изменён.";
     });
   },
   ownerPin(){
@@ -1471,6 +1789,7 @@ document.addEventListener("submit", e => {
   e.preventDefault(); const fn = SUBMIT[f.dataset.submit]; if (fn) fn();
 });
 document.addEventListener("input", e => {
+  if (e.target.id === "loyQ"){ S.form.loyQ = e.target.value; render(); return; }
   const bz = e.target.dataset && e.target.dataset.biz;
   if (bz && S.bizDraft){
     const [g, id, field] = bz.split(":"); const row = (S.bizDraft[g] || []).find(r => r.id === id);

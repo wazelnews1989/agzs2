@@ -5,7 +5,7 @@
  */
 
 /* ======== НАСТРОЙКИ ======== */
-const APP_VERSION = '05.11.2026 15:11';
+const APP_VERSION = '01.12.2026 14:49';
 const OWNER_PIN_DEFAULT = '1234';    // используется, только если PIN ещё не сохранён загрузчиком
 const OPERATOR_PIN = '704747';       // код входа для операторов (можно поменять в приложении)
 const TZ = 'Europe/Samara';          // часовой пояс заправок
@@ -299,6 +299,7 @@ function getState(onlySid) {
       active: x.status !== 'отключён', push: !!x.sub, ua: x.ua })),
     mySid: onlySid || null,
     biz: onlySid ? null : readBiz_(),
+    bonusDays: bonusDays_(onlySid || null),
     bizHistory: onlySid ? [] : bizHistory_(),
     vapid: vapid_().pub,
     serverTime: Date.now(),
@@ -619,19 +620,24 @@ function summary_(date, s) {
   if (!sts.length) return;
   const p = date.split('-').map(Number);
   const dueMs = Date.UTC(p[0], p[1] - 1, p[2], s.h) - tzOffsetMs_(new Date());
-  let total = 0, cash = 0, card = 0, missing = 0, bigDiff = false, rev = 0, anyPrice = false; const low = [];
+  let total = 0, cash = 0, card = 0, missing = 0, bigDiff = false, rev = 0, anyPrice = false, bonusL = 0; const low = [], susp = [];
+  const bd = bonusDays_(null), ad = s.id === '08' ? accrualDays_() : {};
+  const wday = s.id === '08' ? shiftDate_(date, -1) : date;
   const lines = sts.filter(st => !(st.createdAt > dueMs)).map(st => {
     const r = d.reports.find(x => x.sid === st.id && x.date === date && x.slot === s.id);
     const pct = st.capacity ? Math.round(st.tank / st.capacity * 100) : null;
     if (pct != null && pct < LOW_PCT) low.push(st.name);
     if (!r) { missing++; return st.name + ': НЕТ СВОДКИ'; }
     total += r.value;
-    if (st.price > 0) { rev += r.value * st.price; anyPrice = true; }
+    const bl = (bd[st.id] || {})[wday] || 0;           // литры, выданные бонусом, — без денег
+    bonusL += bl;
+    if (st.price > 0) { rev += (r.value - bl) * st.price; anyPrice = true; }
+    if (s.id === '08' && ((ad[st.id] || {})[wday] || 0) > r.value + 1) susp.push(st.name);
     if (s.id !== '08') return st.name + ': ' + fmt_(r.value) + ' л с 8:00 · в бочке ≈ ' + fmt_(Math.max(0, Math.round(st.tank))) + ' л' + (pct != null ? ' (' + pct + '%)' : '');
     cash += r.cash || 0; card += r.card || 0;
     const diff = r.diff == null ? null : Math.round(r.diff);
     if (diff != null && Math.abs(diff) >= 50) bigDiff = true;
-    return st.name + ': ' + fmt_(r.value) + ' л за сутки' + (st.price > 0 ? ' · выручка ' + fmt_(Math.round(r.value * st.price)) + ' (' + fmt_(r.card || 0) + ' безнал)' : ' · безнал ' + fmt_(r.card || 0) + ' ₽') +
+    return st.name + ': ' + fmt_(r.value) + ' л за сутки' + (bl ? ' (бонусом ' + fmt_(bl) + ' л)' : '') + (st.price > 0 ? ' · выручка ' + fmt_(Math.round((r.value - bl) * st.price)) + ' (' + fmt_(r.card || 0) + ' безнал)' : ' · безнал ' + fmt_(r.card || 0) + ' ₽') +
       ' · касса ' + fmt_(r.cash || 0) + ' ₽ · бочка ' + fmt_(r.tank) + ' л' +
       (diff != null ? ' (расчёт ' + fmt_(Math.round(r.expected)) + ', ' + (diff > 0 ? '+' : '') + fmt_(diff) + ')' : '');
   });
@@ -642,7 +648,9 @@ function summary_(date, s) {
   let body = lines.join('\n');
   if (low.length) body += '\nМало газа: ' + low.join(', ');
   if (bigDiff) body += '\nЕсть расхождение по бочке — проверьте.';
-  notifyOwner_(title, body, missing > 0 || bigDiff);
+  if (bonusL && s.id === '08') body += '\nВыдано бонусом за сутки: ' + fmt_(bonusL) + ' л.';
+  if (susp.length) body += '\nВнимание: по бонусным QR прошло больше литров, чем продано за сутки: ' + susp.join(', ') + '.';
+  notifyOwner_(title, body, missing > 0 || bigDiff || susp.length > 0);
 }
 
 /* ---------- ключи уведомлений (VAPID, ECDSA P-256) ---------- */
@@ -726,6 +734,399 @@ function ecdsaSign_(text, d) {
     }
     K = hmac_(K, V.concat([0])); V = hmac_(K, V);
   }
+}
+/* ======== Программа лояльности: 1 л за каждые 30 л, бонусы привязаны к заправке ========
+ * Оператор вводит литры → одноразовый QR (10 минут) → клиент сканирует, входит или регистрируется → литры зачислены.
+ * Списание: клиент получает в кабинете 6-значный код (5 минут) → оператор вводит код и литры (не меньше минимума).
+ * Баланс никогда не хранится готовым числом: он всегда считается из журнала операций.
+ */
+Object.assign(NAMES, { cl: 'Клиенты', lop: 'Бонусы' });
+Object.assign(HEAD, {
+  cl: ['id клиента', 'Телефон', 'Имя', 'id заправки регистрации', 'Заправка регистрации', 'ПИН (защищён)', 'Соль', 'Ключи входа', 'Зарегистрирован', 'Статус', 'Согласие на обработку ПДн'],
+  lop: ['id', 'Время', 'Тип', 'id клиента', 'Клиент', 'Телефон', 'id заправки', 'Заправка', 'Литры покупки', 'Бонус, л', 'id телефона оператора', 'Оператор', 'Комментарий'],
+});
+Object.assign(FMT, {
+  cl: ['@', '@', '@', '@', '@', '@', '@', '@', 'dd.MM.yyyy HH:mm', '@', 'dd.MM.yyyy HH:mm'],
+  lop: ['@', 'dd.MM.yyyy HH:mm', '@', '@', '@', '@', '@', '@', '0.##', '+0;-0;0', '@', '@', '@'],
+});
+const LOY_DEFAULT = { rate: 30, minRedeem: 5, expireDays: 180, maxLiters: 150, maxPerDay: 3 };
+const ACCRUE_TTL = 600, REDEEM_TTL = 300;      // секунды: QR на начисление и код на списание
+const OP_T = { accrue: 'начисление', redeem: 'списание', adjust: 'корректировка' };
+const OP_REV = { 'начисление': 'accrue', 'списание': 'redeem', 'корректировка': 'adjust' };
+
+Object.assign(ROUTES, {
+  // клиент (личный кабинет)
+  clientCheck: r => clientCheck(r.phone),
+  clientRegister: r => clientRegister(r),
+  clientLogin: r => clientLogin(r.phone, r.cpin),
+  clientState: r => clientView_(clientByKey_(r.cid, r.ctok)),
+  clientClaim: r => clientClaim(r),
+  clientRedeemCode: r => clientRedeemCode(r),
+  clientCodeStatus: r => clientCodeStatus(r),
+  clientLogout: r => clientLogout(r),
+  // оператор (или владелец в режиме оператора)
+  loyIssue: r => loyIssue(r),
+  loyCodeStatus: r => loyCodeStatus(r),
+  loyRedeemCheck: r => loyRedeemCheck(r),
+  loyRedeem: r => loyRedeem(r),
+  // владелец
+  loyOwner: r => loyOwner(r.pin),
+  loyClientOps: r => loyClientOps(r.pin, r.cid),
+  loyAdjust: r => loyAdjust(r.pin, r),
+  loyBlock: r => loyBlock(r.pin, r.cid, !!r.blocked),
+  loyResetPin: r => loyResetPin(r.pin, r.cid),
+  clientSetPin: r => clientSetPin(r.phone, r.cpin),
+  setLoyRules: r => setLoyRules(r.pin, r.rules),
+});
+
+/* ---------- правила ---------- */
+function loyRules_() {
+  try { return Object.assign({}, LOY_DEFAULT, JSON.parse(props_().getProperty('LOY_RULES') || '{}')); }
+  catch (e) { return Object.assign({}, LOY_DEFAULT); }
+}
+function setLoyRules(pin, r) {
+  checkPin_(pin);
+  const cur = loyRules_();
+  const lim = { rate: [5, 1000], minRedeem: [1, 100], expireDays: [7, 3650], maxLiters: [10, 1000], maxPerDay: [1, 50] };
+  const names = { rate: 'литров за 1 бонусный', minRedeem: 'минимум списания', expireDays: 'срок сгорания', maxLiters: 'максимум литров в одном QR', maxPerDay: 'начислений в сутки' };
+  Object.keys(lim).forEach(k => {
+    if (r && r[k] != null && r[k] !== '') {
+      const v = Math.round(Number(r[k]));
+      if (!isFinite(v) || v < lim[k][0] || v > lim[k][1]) fail_('«' + names[k] + '»: от ' + lim[k][0] + ' до ' + lim[k][1] + '.');
+      cur[k] = v;
+    }
+  });
+  props_().setProperty('LOY_RULES', JSON.stringify(cur));
+  return loyOwner(pin);
+}
+
+/* ---------- помощники ---------- */
+function normPhone_(p) {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.length === 10) d = '7' + d;
+  if (d.length === 11 && d[0] === '8') d = '7' + d.slice(1);
+  if (!/^7\d{10}$/.test(d)) fail_('Введите номер телефона полностью, например +7 927 123-45-67.');
+  return d;
+}
+const fmtPhone_ = d => '+7 ' + d.slice(1, 4) + ' ' + d.slice(4, 7) + '-' + d.slice(7, 9) + '-' + d.slice(9);
+const maskPhone_ = d => '+7 ••• •••-' + d.slice(7, 9) + '-' + d.slice(9);
+function shortName_(n) { const p = String(n || '').trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[1][0] + '.' : (p[0] || 'Клиент'); }
+function hashPin_(pin, salt) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + pin, Utilities.Charset.UTF_8)); }
+function rnd_(n, alphabet) {
+  const a = alphabet || 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const u = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  let s = '';
+  for (let i = 0; i < n; i++) s += a[parseInt(u.substr(i * 2, 2), 16) % a.length];
+  return s;
+}
+const r1_ = n => Math.round(n * 10) / 10;
+
+function readClients_() {
+  return values_('cl').map((r, i) => {
+    let toks = []; try { toks = JSON.parse(r[7] || '[]'); } catch (e) {}
+    return { row: i + 2, id: String(r[0]), phone: String(r[1]).replace(/\D/g, ''), name: String(r[2]), homeSid: String(r[3] || ''),
+      pinHash: String(r[5]), salt: String(r[6]), toks, at: ms_(r[8]), status: String(r[9] || 'активен') };
+  }).filter(c => c.id);
+}
+function readLops_() {
+  return values_('lop').map(r => ({ id: String(r[0]), t: ms_(r[1]), type: OP_REV[String(r[2])] || String(r[2]), cid: String(r[3]), sid: String(r[6]),
+    liters: Number(r[8]) || 0, bonus: Number(r[9]) || 0, dev: String(r[10] || ''), who: String(r[11] || ''), note: String(r[12] || '') }))
+    .filter(o => o.id && o.cid);
+}
+function writeLop_(type, c, sid, stName, liters, bonus, dev, who, note) {
+  writeRow_('lop', null, ['o' + rnd_(10), new Date(), OP_T[type], c.id, c.name, fmtPhone_(c.phone), sid, stName, liters, bonus, dev, who, note || '']);
+}
+/** Счёт одного клиента на одной заправке: баланс, копилка до следующего литра, сгорание после долгого перерыва. */
+function account_(ops, rules, now) {
+  const exp = rules.expireDays * 86400000;
+  let bal = 0, carry = 0, bought = 0, earned = 0, spent = 0, burned = 0, adjusted = 0, last = 0, first = 0, visits = 0;
+  ops.slice().sort((a, b) => a.t - b.t).forEach(o => {
+    if (last && o.t - last > exp) { burned += Math.max(0, bal); bal = 0; carry = 0; }
+    if (o.type === 'accrue') { bought += o.liters; carry = Math.max(0, carry + o.liters - o.bonus * rules.rate); bal += o.bonus; earned += o.bonus; visits++; }
+    else if (o.type === 'redeem') { bal += o.bonus; spent -= o.bonus; visits++; }
+    else if (o.type === 'adjust') { bal += o.bonus; adjusted += o.bonus; }
+    if (!first) first = o.t;
+    if (o.type !== 'adjust') last = o.t;
+    else if (!last) last = o.t;
+  });
+  if (last && now - last > exp) { burned += Math.max(0, bal); bal = 0; carry = 0; }
+  return { bal, carry: r1_(carry), bought: r1_(bought), earned, spent, burned, adjusted, last, first, visits, expiresAt: bal > 0 && last ? last + exp : null };
+}
+function stationName_(sid) { const s = readStations_().find(x => x.id === sid); return s ? s.name : ''; }
+/** Литры, выданные бонусом, по заправкам и рабочим суткам (с 8:00 до 8:00) — чтобы не считать их выручкой. */
+function bonusDays_(onlySid) {
+  const out = {};
+  readLops_().forEach(o => {
+    if (o.type !== 'redeem' || (onlySid && o.sid !== onlySid)) return;
+    const d = workDayOfMs_(o.t);
+    out[o.sid] = out[o.sid] || {};
+    out[o.sid][d] = (out[o.sid][d] || 0) + (-o.bonus);
+  });
+  return out;
+}
+/** Литры покупок, на которые выдали бонусные QR, по заправкам и суткам — для сверки со сводками. */
+function accrualDays_() {
+  const out = {};
+  readLops_().forEach(o => {
+    if (o.type !== 'accrue') return;
+    const d = workDayOfMs_(o.t);
+    out[o.sid] = out[o.sid] || {};
+    out[o.sid][d] = (out[o.sid][d] || 0) + o.liters;
+  });
+  return out;
+}
+
+/* ---------- клиент ---------- */
+function badLimit_(key, max, minutes) {
+  const cache = CacheService.getScriptCache();
+  const n = Number(cache.get(key) || 0);
+  if (n >= max) fail_('Слишком много попыток. Подождите ' + minutes + ' минут.');
+  return () => cache.put(key, String(n + 1), minutes * 60);
+}
+function clientCheck(phone) {
+  const p = normPhone_(phone);
+  badLimit_('clc_' + p, 30, 15)();
+  const c = readClients_().find(x => x.phone === p);
+  return { exists: !!c, needPin: !!c && !c.pinHash };
+}
+function clientRegister(r) {
+  const p = normPhone_(r.phone);
+  const name = String(r.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const pin = String(r.cpin || '');
+  if (name.length < 2) fail_('Напишите, как к вам обращаться.');
+  if (!/^\d{4}$/.test(pin)) fail_('ПИН — 4 цифры.');
+  if (!r.consent) fail_('Нужно согласие на обработку персональных данных.');
+  return withLock_(() => {
+    if (readClients_().some(c => c.phone === p)) fail_('Этот номер уже зарегистрирован. Войдите по ПИН.');
+    let homeSid = '';
+    if (r.code) { const raw = CacheService.getScriptCache().get('la_' + String(r.code).toUpperCase()); if (raw) homeSid = JSON.parse(raw).sid; }
+    const id = 'c' + rnd_(9), salt = rnd_(12), tok = rnd_(24);
+    writeRow_('cl', null, [id, p, name, homeSid, homeSid ? stationName_(homeSid) : '', hashPin_(pin, salt), salt, JSON.stringify([tok]), new Date(), 'активен', new Date()]);
+    return { cid: id, ctok: tok };
+  });
+}
+function clientLogin(phone, pin) {
+  const p = normPhone_(phone);
+  const bad = badLimit_('clbad_' + p, 5, 15);
+  const c = readClients_().find(x => x.phone === p);
+  if (!c || !c.pinHash || hashPin_(String(pin || ''), c.salt) !== c.pinHash) { bad(); fail_('Неверный номер или ПИН.'); }
+  if (c.status === 'заблокирован') fail_('Ваш бонусный счёт заблокирован. Обратитесь на заправку.');
+  return withLock_(() => {
+    const fresh = readClients_().find(x => x.id === c.id);
+    const tok = rnd_(24);
+    sheet_('cl').getRange(fresh.row, 8).setValue(JSON.stringify([tok].concat(fresh.toks).slice(0, 5)));
+    return { cid: c.id, ctok: tok };
+  });
+}
+/** После сброса ПИН владельцем клиент сам задаёт новый при входе. */
+function clientSetPin(phone, pin) {
+  const p = normPhone_(phone);
+  if (!/^\d{4}$/.test(String(pin || ''))) fail_('ПИН — 4 цифры.');
+  return withLock_(() => {
+    const c = readClients_().find(x => x.phone === p);
+    if (!c) fail_('Номер не зарегистрирован.');
+    if (c.pinHash) fail_('ПИН уже задан. Войдите по нему.');
+    if (c.status === 'заблокирован') fail_('Ваш бонусный счёт заблокирован. Обратитесь на заправку.');
+    const salt = rnd_(12), tok = rnd_(24);
+    sheet_('cl').getRange(c.row, 6, 1, 3).setValues([[hashPin_(String(pin), salt), salt, JSON.stringify([tok])]]);
+    return { cid: c.id, ctok: tok };
+  });
+}
+function clientByKey_(cid, ctok) {
+  const c = readClients_().find(x => x.id === String(cid || ''));
+  if (!c || !ctok || c.toks.indexOf(String(ctok)) < 0) fail_('CLIENT_LOGIN');
+  if (c.status === 'заблокирован') fail_('Ваш бонусный счёт заблокирован. Обратитесь на заправку.');
+  return c;
+}
+function clientLogout(r) {
+  const c = clientByKey_(r.cid, r.ctok);
+  withLock_(() => sheet_('cl').getRange(c.row, 8).setValue(JSON.stringify(c.toks.filter(t => t !== String(r.ctok)))));
+  return { ok: true };
+}
+function clientView_(c) {
+  const rules = loyRules_(), now = Date.now();
+  const ops = readLops_().filter(o => o.cid === c.id), sts = readStations_().filter(s => !s.deleted);
+  const names = {}; sts.forEach(s => { names[s.id] = s.name; });
+  const sids = Array.from(new Set((c.homeSid ? [c.homeSid] : []).concat(ops.map(o => o.sid)))).filter(sid => names[sid]);
+  const stations = sids.map(sid => {
+    const a = account_(ops.filter(o => o.sid === sid), rules, now);
+    return { sid, name: names[sid], bal: a.bal, carry: a.carry, bought: a.bought, earned: a.earned, spent: a.spent, burned: a.burned, expiresAt: a.expiresAt, last: a.last };
+  });
+  const history = ops.sort((a, b) => b.t - a.t).slice(0, 60).map(o => ({ t: o.t, type: o.type, station: names[o.sid] || '', liters: o.liters, bonus: o.bonus, note: o.type === 'adjust' ? o.note : '' }));
+  return { name: c.name, phone: fmtPhone_(c.phone), stations, history, rules: { rate: rules.rate, minRedeem: rules.minRedeem, expireDays: rules.expireDays } };
+}
+function clientClaim(r) {
+  return withLock_(() => {
+    const c = clientByKey_(r.cid, r.ctok);
+    const code = String(r.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const cache = CacheService.getScriptCache(), raw = cache.get('la_' + code);
+    if (!raw) fail_('Этот QR-код устарел. Попросите оператора показать новый.');
+    const i = JSON.parse(raw);
+    if (i.status !== 'new') fail_(i.result && i.result.cid === c.id ? 'Эти литры уже зачислены вам.' : 'Этот QR-код уже использован.');
+    if (Date.now() > i.exp) fail_('Этот QR-код устарел. Попросите оператора показать новый.');
+    const rules = loyRules_();
+    const ops = readLops_().filter(o => o.cid === c.id && o.sid === i.sid);
+    const day = today_();
+    const todayN = ops.filter(o => o.type === 'accrue' && Utilities.formatDate(new Date(o.t), TZ, 'yyyy-MM-dd') === day).length;
+    if (todayN >= rules.maxPerDay) fail_('Сегодня бонусы на этой заправке вам уже начисляли ' + todayN + ' раза — это максимум в сутки.');
+    const before = account_(ops, rules, Date.now());
+    const bonus = Math.floor((before.carry + i.liters) / rules.rate);
+    const stName = stationName_(i.sid);
+    writeLop_('accrue', c, i.sid, stName, i.liters, bonus, i.dev, i.who, '');
+    const after = account_(readLops_().filter(o => o.cid === c.id && o.sid === i.sid), rules, Date.now());
+    i.status = 'used';
+    i.result = { cid: c.id, name: shortName_(c.name), liters: i.liters, bonus, bal: after.bal, carry: after.carry, rate: rules.rate };
+    cache.put('la_' + code, JSON.stringify(i), 900);
+    return { claimed: Object.assign({ station: stName }, i.result), state: clientView_(c) };
+  });
+}
+function clientRedeemCode(r) {
+  const c = clientByKey_(r.cid, r.ctok), rules = loyRules_(), sid = String(r.sid || '');
+  const a = account_(readLops_().filter(o => o.cid === c.id && o.sid === sid), rules, Date.now());
+  if (a.bal < rules.minRedeem) fail_('Списать можно от ' + rules.minRedeem + ' л. Сейчас у вас ' + a.bal + ' л.');
+  const cache = CacheService.getScriptCache();
+  let code = '';
+  for (let k = 0; k < 10; k++) { code = rnd_(6, '0123456789'); if (!cache.get('lr_' + code)) break; }
+  const info = { cid: c.id, sid, exp: Date.now() + REDEEM_TTL * 1000, status: 'new' };
+  cache.put('lr_' + code, JSON.stringify(info), REDEEM_TTL + 120);
+  return { code, exp: info.exp, bal: a.bal };
+}
+function clientCodeStatus(r) {
+  const c = clientByKey_(r.cid, r.ctok);
+  const raw = CacheService.getScriptCache().get('lr_' + String(r.code || '').replace(/\D/g, ''));
+  if (!raw) return { status: 'expired' };
+  const i = JSON.parse(raw);
+  if (i.cid !== c.id) return { status: 'expired' };
+  return { status: Date.now() > i.exp && i.status === 'new' ? 'expired' : i.status, result: i.result || null };
+}
+
+/* ---------- оператор ---------- */
+function authSid_(r) {
+  const a = auth_(r);
+  if (a.role === 'op') return { sid: a.sid, dev: a.d.dev, who: a.d.who };
+  const st = readStations_().find(s => s.id === String(r.sid || '') && !s.deleted);
+  if (!st) fail_('Выберите заправку.');
+  return { sid: st.id, dev: 'owner', who: 'Владелец' };
+}
+function loyIssue(r) {
+  const a = authSid_(r), rules = loyRules_(), L = Math.round(Number(r.liters) * 100) / 100;
+  if (!isFinite(L) || L <= 0) fail_('Введите, сколько литров залили.');
+  if (L > rules.maxLiters) fail_('Не больше ' + rules.maxLiters + ' л за одну заправку.');
+  const code = rnd_(10);
+  const info = { sid: a.sid, dev: a.dev, who: a.who, liters: L, exp: Date.now() + ACCRUE_TTL * 1000, status: 'new' };
+  CacheService.getScriptCache().put('la_' + code, JSON.stringify(info), ACCRUE_TTL + 300);
+  return { code, exp: info.exp, liters: L, rate: rules.rate };
+}
+function loyCodeStatus(r) {
+  authSid_(r);
+  const raw = CacheService.getScriptCache().get('la_' + String(r.code || ''));
+  if (!raw) return { status: 'expired' };
+  const i = JSON.parse(raw);
+  return { status: Date.now() > i.exp && i.status === 'new' ? 'expired' : i.status, result: i.result || null };
+}
+function redeemInfo_(code) {
+  code = String(code || '').replace(/\D/g, '');
+  const raw = CacheService.getScriptCache().get('lr_' + code);
+  if (!raw) fail_('Код не найден или устарел. Пусть клиент нажмёт «Списать литры» ещё раз.');
+  const i = JSON.parse(raw);
+  if (i.status !== 'new' || Date.now() > i.exp) fail_('Код уже использован или устарел. Пусть клиент получит новый.');
+  i.code = code;
+  return i;
+}
+function loyRedeemCheck(r) {
+  const a = authSid_(r), i = redeemInfo_(r.code);
+  if (i.sid !== a.sid) fail_('Эти бонусы накоплены на другой заправке. Списать их можно только там.');
+  const c = readClients_().find(x => x.id === i.cid);
+  if (!c) fail_('Клиент не найден.');
+  if (c.status === 'заблокирован') fail_('Бонусный счёт клиента заблокирован.');
+  const rules = loyRules_(), acc = account_(readLops_().filter(o => o.cid === c.id && o.sid === a.sid), rules, Date.now());
+  return { name: shortName_(c.name), phone: maskPhone_(c.phone), bal: acc.bal, min: rules.minRedeem };
+}
+function loyRedeem(r) {
+  const a = authSid_(r);
+  return withLock_(() => {
+    const i = redeemInfo_(r.code);
+    if (i.sid !== a.sid) fail_('Эти бонусы накоплены на другой заправке. Списать их можно только там.');
+    const c = readClients_().find(x => x.id === i.cid);
+    if (!c) fail_('Клиент не найден.');
+    if (c.status === 'заблокирован') fail_('Бонусный счёт клиента заблокирован.');
+    const rules = loyRules_(), L = Math.round(Number(r.liters));
+    if (!isFinite(L) || L < rules.minRedeem) fail_('Списать можно от ' + rules.minRedeem + ' л.');
+    const acc = account_(readLops_().filter(o => o.cid === c.id && o.sid === a.sid), rules, Date.now());
+    if (L > acc.bal) fail_('У клиента только ' + acc.bal + ' л бонусов.');
+    writeLop_('redeem', c, a.sid, stationName_(a.sid), L, -L, a.dev, a.who, '');
+    i.status = 'used'; i.result = { liters: L, bal: acc.bal - L };
+    CacheService.getScriptCache().put('lr_' + i.code, JSON.stringify(i), 600);
+    return { name: shortName_(c.name), liters: L, bal: acc.bal - L };
+  });
+}
+
+/* ---------- владелец ---------- */
+function loyOwner(pin) {
+  checkPin_(pin);
+  const rules = loyRules_(), now = Date.now();
+  const cls = readClients_(), ops = readLops_();
+  const by = {};
+  ops.forEach(o => { const k = o.cid + '|' + o.sid; (by[k] = by[k] || []).push(o); });
+  const accounts = Object.keys(by).map(k => {
+    const p = k.split('|'), a = account_(by[k], rules, now);
+    return { cid: p[0], sid: p[1], bal: a.bal, carry: a.carry, bought: a.bought, earned: a.earned, spent: a.spent, burned: a.burned, adjusted: a.adjusted,
+      last: a.last, first: a.first, visits: a.visits, expiresAt: a.expiresAt };
+  });
+  cls.forEach(c => { if (c.homeSid && !by[c.id + '|' + c.homeSid]) accounts.push({ cid: c.id, sid: c.homeSid, bal: 0, carry: 0, bought: 0, earned: 0, spent: 0, burned: 0, adjusted: 0, last: 0, first: c.at, visits: 0, expiresAt: null }); });
+  const devs = {};
+  ops.forEach(o => {
+    if (o.type !== 'accrue') return;
+    const k = o.sid + '|' + o.dev;
+    const d = devs[k] = devs[k] || { sid: o.sid, dev: o.dev, who: o.who, n: 0, liters: 0, bonus: 0, last: 0 };
+    d.n++; d.liters = r1_(d.liters + o.liters); d.bonus += o.bonus; d.last = Math.max(d.last, o.t);
+  });
+  return {
+    rules,
+    clients: cls.map(c => ({ id: c.id, name: c.name, phone: fmtPhone_(c.phone), homeSid: c.homeSid, at: c.at, blocked: c.status === 'заблокирован' })),
+    accounts, devStats: Object.keys(devs).map(k => devs[k]),
+  };
+}
+function loyClientOps(pin, cid) {
+  checkPin_(pin);
+  return readLops_().filter(o => o.cid === String(cid)).sort((a, b) => b.t - a.t).slice(0, 300);
+}
+function loyAdjust(pin, r) {
+  checkPin_(pin);
+  const delta = Math.round(Number(r.delta)), note = String(r.note || '').trim().slice(0, 200), sid = String(r.sid || '');
+  if (!isFinite(delta) || !delta || Math.abs(delta) > 1000) fail_('Укажите, на сколько литров изменить баланс (например 5 или -5).');
+  if (!note) fail_('Напишите причину корректировки.');
+  withLock_(() => {
+    const c = readClients_().find(x => x.id === String(r.cid));
+    if (!c) fail_('Клиент не найден.');
+    const name = stationName_(sid);
+    if (!name) fail_('Выберите заправку.');
+    if (delta < 0) {
+      const acc = account_(readLops_().filter(o => o.cid === c.id && o.sid === sid), loyRules_(), Date.now());
+      if (acc.bal + delta < 0) fail_('На балансе только ' + acc.bal + ' л.');
+    }
+    writeLop_('adjust', c, sid, name, 0, delta, 'owner', 'Владелец', note);
+  });
+  return loyOwner(pin);
+}
+function loyResetPin(pin, cid) {
+  checkPin_(pin);
+  withLock_(() => {
+    const c = readClients_().find(x => x.id === String(cid));
+    if (!c) fail_('Клиент не найден.');
+    sheet_('cl').getRange(c.row, 6, 1, 3).setValues([['', '', '[]']]);
+  });
+  return loyOwner(pin);
+}
+function loyBlock(pin, cid, blocked) {
+  checkPin_(pin);
+  withLock_(() => {
+    const c = readClients_().find(x => x.id === String(cid));
+    if (!c) fail_('Клиент не найден.');
+    sheet_('cl').getRange(c.row, 10).setValue(blocked ? 'заблокирован' : 'активен');
+    if (blocked) sheet_('cl').getRange(c.row, 8).setValue('[]');
+  });
+  return loyOwner(pin);
 }
 /* ===== Логика смен: одинаковая на сервере и в приложении =====
  * Рабочие сутки идут с 8:00 до 8:00 следующего дня.

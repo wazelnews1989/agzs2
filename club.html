@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Бонусы АГЗС</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A0C0F">
+<link rel="manifest" href="manifest-club.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&display=swap">
+<style>
+/* Сводки АГЗС — тёмная тема с красным акцентом (по референсу владельца).
+   Сетка: одна колонка шириной с телефон; сверху фото заправки под шапкой; снизу меню владельца. */
+:root{
+  --bg:#0A0C0F; --surface:#15181D; --surface-2:#1C2026; --sunk:#0F1216; --line:#272C34;
+  --ink:#F3F5F8; --muted:#98A2AE; --accent:#E8372C; --accent-2:#FF5A3C; --accent-ink:#FFFFFF; --accent-soft:rgba(232,55,44,.16);
+  --ok:#3DD46F; --ok-bg:rgba(61,212,111,.14); --warn:#F5C542; --warn-bg:rgba(245,197,66,.14); --bad:#FF5B4F; --bad-bg:rgba(255,91,79,.15);
+  --f-body:"Golos Text",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-display:"Golos Text",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-num:"Golos Text",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --r:18px; --gut:max(16px,env(safe-area-inset-left,0px));
+  color-scheme:dark;
+}
+html{-webkit-text-size-adjust:100%;background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:19px;line-height:1.4;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-top:max(12px,env(safe-area-inset-top,0px));padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
+body.has-nav{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))}
+#app{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:16px;position:relative}
+h1,h2,h3{margin:0;text-wrap:balance}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent-2);outline-offset:3px}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+svg.i{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- фото сверху ---------- */
+.hero-bg{position:absolute;z-index:0;top:calc(-1 * max(12px,env(safe-area-inset-top,0px)));left:calc(-1 * var(--gut));right:calc(-1 * var(--gut));height:360px;
+  background:url(hero.jpg) center 40%/cover no-repeat;pointer-events:none}
+.hero-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,12,15,.8) 0%,rgba(10,12,15,.25) 28%,rgba(10,12,15,.55) 58%,rgba(10,12,15,.85) 78%,var(--bg) 100%)}
+.hero-bg.short{height:250px}
+#app > *{position:relative;z-index:1}
+#app > .hero-bg{position:absolute;z-index:0}
+.hero-title{margin-top:96px;display:flex;flex-direction:column;gap:2px;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+.hero-title .d{font-size:18px;color:#D9DEE5}
+.hero-title h1{font-size:34px;font-weight:700;letter-spacing:-.01em;line-height:1.1}
+.hero-title.short{margin-top:40px}
+
+/* ---------- шапка ---------- */
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand .flame{width:38px;height:38px;flex:none}
+.brand b{display:block;font-size:22px;font-weight:700;line-height:1.1}
+.brand span{display:block;font-size:14px;color:#C9D0D8}
+.head-btns{display:flex;gap:6px}
+.icon-btn{width:46px;height:46px;border-radius:14px;border:0;background:rgba(255,255,255,.08);display:grid;place-items:center;cursor:pointer;position:relative;color:var(--ink);font-size:24px}
+.icon-btn .dot{position:absolute;top:9px;right:10px;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--bg)}
+.seg{display:inline-flex;align-self:flex-start;background:rgba(255,255,255,.1);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:14px;padding:4px;gap:4px}
+.seg button{border:0;background:transparent;padding:9px 20px;border-radius:11px;font-size:17px;font-weight:500;color:#D2D8DF;cursor:pointer;min-height:42px}
+.seg button[aria-pressed="true"]{background:#F3F5F8;color:#0A0C0F;font-weight:700}
+.banner{border-radius:14px;padding:12px 16px;background:var(--warn-bg);color:var(--warn);font-size:16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+
+/* ---------- карточки ---------- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px;display:flex;flex-direction:column;gap:14px}
+.card-h{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
+.card-h svg.i{font-size:26px;color:var(--muted)}
+.label{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:500}
+.hint{font-size:16px;color:var(--muted)}
+.big{font-size:40px;font-weight:700;line-height:1.1}
+.row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.stack{display:flex;flex-direction:column;gap:12px}
+.loading{padding:60px 0;text-align:center;color:var(--muted)}
+.empty{text-align:center;align-items:center;padding-block:28px}
+
+/* плитки */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;gap:10px;min-width:0}
+.tile > svg.i{font-size:30px;color:#C9D0D8;margin-top:2px}
+.tile .k{font-size:15px;color:#C9D0D8}
+.tile .v{font-size:30px;font-weight:700;line-height:1.15}
+.tile .v.bad{color:var(--bad)}
+.tile .cmp{font-size:14px;color:var(--muted)}
+.up{color:var(--ok);font-weight:600} .down{color:var(--bad);font-weight:600}
+.okmark{width:28px;height:28px;border-radius:50%;border:2px solid var(--ok);color:var(--ok);display:grid;place-items:center;font-size:16px;margin-top:6px}
+.rev{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px}
+.rev > svg.i{font-size:36px;color:#C9D0D8}
+.rev .v{font-size:30px;font-weight:700;line-height:1.1;white-space:nowrap}
+.rev > div{min-width:0}
+.rev .spark{width:120px;height:52px}
+.rev-note{font-size:15px;color:var(--muted)}
+
+/* остатки */
+.tanks{display:flex;flex-direction:column}
+.tank-row{display:grid;grid-template-columns:56px 1fr auto;align-items:center;gap:12px;padding:12px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left;cursor:pointer;width:100%}
+.tank-row:first-child{border-top:0;padding-top:4px}
+.tank-ico{width:48px;height:48px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-size:26px;color:#C9D0D8}
+.tank-mid{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tank-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.tank-top b{font-size:20px;min-width:0;overflow-wrap:anywhere;line-height:1.2}
+.tank-top .pct{font-size:18px;font-weight:700;white-space:nowrap}
+.tank-l{font-size:15px;color:var(--muted)}
+.chev{font-size:22px;color:var(--muted)}
+.bar{height:10px;border-radius:6px;background:var(--surface-2);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:6px}
+
+/* шкала бочки (крупная) */
+.gauge-wrap{padding-bottom:22px}
+.gauge{position:relative;height:26px;background:var(--surface-2);border-radius:10px;border:1px solid var(--line)}
+.gauge.sm{height:14px}
+.gauge-fill{position:absolute;inset:0 auto 0 0;border-radius:9px}
+.gauge-max{position:absolute;top:-4px;bottom:-4px;width:0;border-left:2px dashed var(--muted)}
+.gauge-max span{position:absolute;top:100%;transform:translateX(-50%);font-size:13px;color:var(--muted);white-space:nowrap;padding-top:4px}
+.tank-num{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tank-num .of{font-size:17px;color:var(--muted)}
+.tank-line{font-size:16px;color:var(--muted)} .tank-line b{color:var(--ink)}
+
+/* статусы сводок */
+.st-rows{display:flex;flex-direction:column;gap:12px}
+.st-r{display:flex;flex-direction:column;gap:8px;border:0;background:none;padding:0;text-align:left;cursor:pointer;width:100%}
+.st-r b{font-size:18px}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.chip{border-radius:10px;padding:7px 3px;text-align:center;font-size:13px;line-height:1.25;min-width:0;background:var(--surface-2);color:var(--muted)}
+.chip b{display:block;font-size:15px}
+.chip.ok{background:var(--ok-bg);color:var(--ok)} .chip.soon{background:var(--warn-bg);color:var(--warn)}
+.chip.late{background:var(--bad-bg);color:var(--bad)} .chip.none,.chip.wait{background:var(--surface-2);color:var(--muted)}
+
+/* список заправок */
+.st-card{text-align:left;cursor:pointer;width:100%;font:inherit;color:inherit}
+.st-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.st-name{font-size:22px;font-weight:700;min-width:0}
+.st-total{font-size:20px;font-weight:700}
+.badge{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700;background:var(--bad-bg);color:var(--bad)}
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sum > div{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;min-width:0}
+.sum .v{font-size:28px;font-weight:700;line-height:1.15}
+.sum .v.bad{color:var(--bad)} .sum .v.ok{color:var(--ok)}
+
+/* кнопки */
+.btn{border:0;border-radius:16px;min-height:64px;padding:14px 20px;font-size:21px;font-weight:700;cursor:pointer;width:100%;
+  display:flex;align-items:center;justify-content:center;gap:10px;text-align:center;text-decoration:none;box-sizing:border-box}
+.btn svg.i{font-size:26px}
+.btn-main{background:linear-gradient(180deg,var(--accent-2),var(--accent));color:var(--accent-ink);box-shadow:0 8px 24px rgba(232,55,44,.35)}
+.btn-main:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.btn-soft{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.btn-ok{background:var(--ok);color:#06210F}
+.btn-danger{background:transparent;color:var(--bad);border:2px solid var(--bad)}
+.link{border:0;background:none;color:#FF8A7A;font-size:17px;font-weight:500;padding:8px 0;cursor:pointer;text-decoration:underline;text-underline-offset:4px;min-height:44px}
+.back{align-self:flex-start}
+.mini{border:1px solid var(--line);background:var(--surface-2);color:var(--ink);border-radius:10px;padding:8px 12px;font-size:15px;cursor:pointer;min-height:40px}
+.mini.danger{border-color:var(--bad);color:var(--bad);background:transparent}
+.foot{display:flex;justify-content:center}
+
+/* формы */
+.field{display:flex;flex-direction:column;gap:8px}
+.field label{font-size:19px;font-weight:700}
+.txt{width:100%;box-sizing:border-box;font-size:21px;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--sunk);min-height:58px;color:var(--ink)}
+.meter{width:100%;box-sizing:border-box;font-size:40px;font-weight:700;text-align:center;letter-spacing:.04em;font-variant-numeric:tabular-nums;
+  padding:14px 10px;border-radius:16px;border:2px solid #3A414B;background:var(--sunk);color:var(--ink)}
+.meter:focus{border-color:var(--accent-2)}
+.meter::placeholder,.txt::placeholder{color:#59616C}
+.prev{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:17px;color:var(--muted)}
+.prev .num{color:var(--ink);font-weight:700}
+.calc{border-radius:14px;padding:14px 16px;background:var(--surface-2);display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.calc .v{font-size:28px;font-weight:700}
+.calc.ok{background:var(--ok-bg)} .calc.ok .v{color:var(--ok)}
+.msg{border-radius:14px;padding:14px 16px;font-size:18px;font-weight:500}
+.msg.bad{background:var(--bad-bg);color:#FFB3AC} .msg.warn{background:var(--warn-bg);color:var(--warn)} .msg.ok{background:var(--ok-bg);color:#9BF0B7}
+.msg.info{background:var(--accent-soft);color:var(--ink)}
+.toggle{display:flex;align-items:center;gap:14px;font-size:18px;cursor:pointer;min-height:56px}
+.toggle input{width:28px;height:28px;accent-color:var(--accent);flex:none}
+.status{display:flex;flex-direction:column;gap:6px;font-size:17px}
+.status b{font-weight:700}
+.sync{font-size:14px;color:var(--muted);text-align:center}
+.notice{border:1px solid rgba(232,55,44,.5);background:linear-gradient(180deg,rgba(232,55,44,.14),rgba(232,55,44,.06))}
+.notice h2{font-size:21px}
+.okline{font-size:15px;color:var(--ok);text-align:center}
+ol.steps{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:8px;font-size:17px}
+
+/* выбор смены */
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.slot{border:1px solid var(--line);background:var(--surface-2);border-radius:14px;padding:10px 2px;min-height:90px;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;color:var(--ink)}
+.slot b{font-size:19px} .slot span{font-size:16px;color:var(--muted)}
+.slot em{font-style:normal;font-size:13px;font-weight:700;color:var(--ok);margin-top:2px}
+.slot[aria-pressed="true"]{border-color:var(--accent-2);background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent-2)}
+.picker{display:flex;flex-direction:column;gap:12px}
+.picker .btn{justify-content:flex-start;text-align:left;font-size:23px;min-height:76px}
+
+/* готово */
+.done{align-items:center;text-align:center;padding-block:32px}
+.check{width:116px;height:116px;border-radius:50%;background:var(--ok);display:grid;place-items:center;box-shadow:0 0 40px rgba(61,212,111,.35)}
+.check svg{width:62px;height:62px}
+@media (prefers-reduced-motion: no-preference){.check{animation:pop .35s ease-out}}
+@keyframes pop{from{transform:scale(.6);opacity:.4}to{transform:scale(1);opacity:1}}
+
+/* таблицы и списки */
+.tbl-wrap{overflow-x:auto;margin:0 -4px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th,td{padding:10px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:500}
+td.num{font-variant-numeric:tabular-nums} td.miss{color:var(--bad)} td.tot{font-weight:700}
+.list{display:flex;flex-direction:column}
+.list > div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);font-size:17px;flex-wrap:wrap}
+.list > div:last-child{border-bottom:0}
+
+/* аналитика */
+.an-seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px}
+.an-seg button{border:0;background:transparent;color:var(--muted);border-radius:10px;min-height:44px;font-size:17px;font-weight:600;cursor:pointer}
+.an-seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.fchips{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;margin:0 -2px}
+.fchips button{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:8px 14px;font-size:16px;cursor:pointer;min-height:40px}
+.fchips button[aria-pressed="true"]{border-color:var(--accent-2);background:var(--accent-soft)}
+.chart{width:100%;height:auto;display:block}
+.chart text{fill:var(--muted);font-size:11px;font-family:var(--f-body)}
+.chart .vl{fill:var(--ink);font-size:11px;font-weight:600}
+.kv{display:flex;flex-direction:column}
+.kv > div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.kv > div:first-child{border-top:0}
+.kv span{color:var(--muted);font-size:17px}
+.kv b{font-size:21px;text-align:right}
+.kv small{display:block;font-size:14px;font-weight:600;text-align:right}
+
+/* нижнее меню владельца: плавающая стеклянная капсула */
+.nav{position:fixed;z-index:20;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));
+  bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;pointer-events:none}
+.nav-in{pointer-events:auto;position:relative;width:100%;max-width:520px;display:grid;grid-template-columns:repeat(5,1fr);padding:6px;border-radius:30px;
+  background:linear-gradient(180deg,rgba(40,44,52,.62),rgba(22,25,30,.62));
+  backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(255,255,255,.04),0 12px 32px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.06)}
+.nav button{position:relative;z-index:1;border:0;background:none;color:#A9B2BD;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11.5px;min-width:0;font-weight:500;
+  min-height:56px;cursor:pointer;border-radius:24px;transition:color .3s ease}
+.nav button svg.i{font-size:26px;transition:transform .35s cubic-bezier(.3,1.4,.5,1)}
+.nav button[aria-current="page"]{color:#FF6A55}
+.nav button[aria-current="page"] svg.i{transform:translateY(-1px) scale(1.06)}
+/* стеклянная «капля» под выбранным разделом */
+.nav-pill{position:absolute;z-index:0;top:6px;bottom:6px;left:6px;width:calc((100% - 12px) / 5);border-radius:24px;
+  background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 0 1px rgba(255,255,255,.08),0 4px 14px rgba(0,0,0,.25);
+  transition:transform .5s cubic-bezier(.3,1.25,.4,1),width .3s ease;will-change:transform}
+.nav-pill::after{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(120% 80% at 50% 0%,rgba(255,106,85,.22),transparent 60%)}
+.nav-pill.squish{animation:squish .5s cubic-bezier(.3,1.25,.4,1)}
+@keyframes squish{0%{scale:1 1}35%{scale:1.12 .9}100%{scale:1 1}}
+
+/* логотип и бочки */
+.brand .logo{height:48px;width:auto;display:block;filter:drop-shadow(0 2px 10px rgba(0,0,0,.6))}
+.tank-img{width:56px;height:auto;object-fit:contain;display:block;align-self:center;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))}
+.tank-mini{width:40px;height:auto;object-fit:contain;flex:none}
+
+/* ---------- отклик на нажатие: «жидкое стекло» ---------- */
+.btn,.tank-row,.st-r,.st-card,.slot,.seg button,.icon-btn,.mini,.an-seg button,.fchips button,.nav button,.picker .btn{
+  transition:transform .28s cubic-bezier(.3,1.3,.5,1),background-color .25s ease,box-shadow .25s ease,filter .25s ease;-webkit-tap-highlight-color:transparent}
+.btn:active,.st-card:active,.slot:active,.icon-btn:active,.mini:active,.fchips button:active,.seg button:active,.an-seg button:active{transform:scale(.965)}
+.tank-row:active,.st-r:active{transform:scale(.985)}
+.nav button:active svg.i{transform:scale(.88)}
+.btn-main:active{filter:brightness(1.08)}
+.glass-fx{position:fixed;z-index:30;pointer-events:none;overflow:hidden}
+.glass-fx i{position:absolute;width:220px;height:220px;margin:-110px 0 0 -110px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,255,255,.26) 0%,rgba(255,255,255,.10) 32%,rgba(255,255,255,0) 66%);
+  backdrop-filter:blur(3px) saturate(160%);-webkit-backdrop-filter:blur(3px) saturate(160%);
+  -webkit-mask:radial-gradient(circle,#000 30%,transparent 67%);mask:radial-gradient(circle,#000 30%,transparent 67%);
+  animation:glassPress .6s cubic-bezier(.2,.8,.2,1) forwards}
+.glass-fx::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 0 1px rgba(255,255,255,.07);
+  animation:glassRim .6s ease forwards}
+@keyframes glassPress{0%{transform:scale(.25);opacity:.9}55%{opacity:.7}100%{transform:scale(1.25);opacity:0}}
+@keyframes glassRim{0%{opacity:0}25%{opacity:1}100%{opacity:0}}
+/* смена экрана */
+.view-in{animation:viewIn .32s cubic-bezier(.2,.8,.2,1)}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .glass-fx{display:none}
+}
+
+/* оборот бизнеса */
+.biz-total .k{font-size:16px;color:#C9D0D8}
+.biz-total .v{font-size:40px;font-weight:700;line-height:1.05;letter-spacing:-.01em}
+.biz-bar{display:flex;height:12px;border-radius:7px;overflow:hidden;background:var(--surface-2);gap:2px}
+.biz-bar i{display:block;height:100%;transition:width .35s ease}
+.biz-leg{display:grid;grid-template-columns:12px 1fr auto;align-items:center;gap:10px;font-size:17px}
+.biz-leg i{width:12px;height:12px;border-radius:4px}
+.biz-leg span{color:#C9D0D8}
+.biz-leg b{font-size:18px}
+.neg{color:var(--bad)}
+.biz-note{font-size:14px;color:var(--muted)}
+.biz-note .dirty{color:var(--warn);font-weight:600}
+.biz-h{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:19px;font-weight:700}
+.biz-h b{font-size:20px;white-space:nowrap}
+.biz-h .spark{width:110px;height:40px}
+.biz-auto > div{font-size:16px}
+.biz-auto span{color:var(--ink)}
+.biz-auto small{color:var(--muted);font-size:14px;display:block;text-align:left;font-weight:400}
+.biz-auto b{font-size:17px}
+.biz-rows{display:flex;flex-direction:column;gap:8px}
+.biz-row{display:grid;grid-template-columns:1fr 150px 44px;gap:6px;align-items:center;padding:8px;border-radius:14px;background:var(--surface-2)}
+.biz-row .biz-name{grid-column:1/-1}
+.biz-row .txt{min-height:48px;font-size:17px;padding:10px 12px;background:var(--sunk)}
+.biz-row .biz-amt{grid-column:1/3;font-size:20px;font-weight:600}
+.biz-row .biz-amt{text-align:right}
+.biz-del{min-height:48px;font-size:22px;padding:0;color:var(--muted)}
+
+/* бонусы: оператор */
+.loy-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.loy-btns .btn{flex-direction:column;gap:6px;min-height:96px;font-size:18px;line-height:1.2}
+.loy-btns .btn svg.i{font-size:30px;color:#FF8A7A}
+.qr-card{align-items:center;text-align:center}
+.qr-box{background:#fff;border-radius:18px;padding:10px;width:min(300px,100%);box-sizing:border-box;box-shadow:0 0 0 6px rgba(255,255,255,.06),0 12px 40px rgba(0,0,0,.5)}
+.qr-box svg{display:block;width:100%;height:auto}
+.qr-cap{font-size:20px;font-weight:700}
+.qr-meta{font-size:17px;color:var(--muted)} .qr-meta b{color:var(--ink)}
+.qr-wait{display:flex;align-items:center;gap:10px;font-size:16px;color:var(--muted)}
+.dot-pulse{width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(61,212,111,.6)}
+@media (prefers-reduced-motion: no-preference){.dot-pulse{animation:pulse 1.6s infinite}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(61,212,111,.55)}70%{box-shadow:0 0 0 12px rgba(61,212,111,0)}100%{box-shadow:0 0 0 0 rgba(61,212,111,0)}}
+.loy-client{flex-direction:row;align-items:center;gap:12px}
+.loy-client > svg.i{font-size:34px;color:#C9D0D8}
+.loy-client > div:nth-child(2){flex:1;display:flex;flex-direction:column;min-width:0}
+.loy-client b{font-size:20px}
+.loy-bal{display:flex;flex-direction:column;align-items:flex-end}
+.loy-bal b{font-size:28px;color:var(--ok)}
+
+/* бонусы: владелец */
+.cl-list{display:flex;flex-direction:column}
+.cl-row{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:12px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left;cursor:pointer;width:100%;color:var(--ink)}
+.cl-row:first-child{border-top:0}
+.cl-ava{width:44px;height:44px;border-radius:50%;background:linear-gradient(160deg,#3A2420,#22171A);color:#FF9A88;display:grid;place-items:center;font-weight:700;font-size:19px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.cl-mid{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cl-mid b{font-size:18px}
+.cl-mid .hint{font-size:14px}
+.cl-bal{display:flex;align-items:baseline;gap:4px}
+.cl-bal b{font-size:24px;color:var(--ok)}
+.rules-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rules-grid .field label{font-size:15px;font-weight:600;color:#C9D0D8}
+.rules-grid .txt{min-height:50px;font-size:19px}
+.bal-mini .row{align-items:center}
+.cl-row:active{transform:scale(.985)}
+
+.club-hello{font-size:17px;color:#C9D0D8}
+.bal-card{gap:12px}
+.bal-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.bal-top .st{font-size:20px;font-weight:700}
+.bal-top .hint{font-size:14px}
+.bal-num{display:flex;align-items:baseline;gap:8px}
+.bal-num b{font-size:52px;font-weight:700;line-height:1;color:var(--ok);letter-spacing:-.02em}
+.bal-num span{font-size:20px;color:#C9D0D8}
+.prog{height:12px;border-radius:7px;background:var(--surface-2);overflow:hidden}
+.prog i{display:block;height:100%;border-radius:7px;background:linear-gradient(90deg,#E8372C,#FF8A4C)}
+.prog-cap{display:flex;justify-content:space-between;font-size:15px;color:var(--muted);gap:8px;flex-wrap:wrap}
+.burn{font-size:14px;color:var(--muted)}
+.code-big{font-size:58px;font-weight:700;letter-spacing:.12em;text-align:center;font-variant-numeric:tabular-nums;line-height:1.1}
+.code-card{align-items:center;text-align:center}
+.hist{display:flex;flex-direction:column}
+.hist > div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:16px}
+.hist > div:first-child{border-top:0}
+.hist .plus{color:var(--ok);font-weight:700} .hist .minus{color:#FF8A7A;font-weight:700}
+.hist small{display:block;color:var(--muted);font-size:14px}
+.rules{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:8px;font-size:16px;color:#C9D0D8}
+.consent{display:flex;gap:12px;align-items:flex-start;font-size:15px;color:#C9D0D8;cursor:pointer}
+.consent input{width:24px;height:24px;flex:none;margin-top:2px;accent-color:var(--accent)}
+.gift-hero{display:flex;align-items:center;gap:12px;font-size:17px;color:#FFD9CF}
+.gift-hero svg{width:40px;height:40px;flex:none}
+</style>
+</head>
+<body>
+<div id="app"><div class="loading">Загрузка…</div></div>
+<script>
+(() => {
+"use strict";
+// Адрес сервера Apps Script — тот же, что у приложения заправок.
+const DEFAULT_SERVER = "AKfycbyYho4BrDQVb6qcv0gzuYXuWrdWey_vhhjOkdeeiVCKD4jMGXhvPiFDKrtJUrnXgbQD";
+const API = "https://script.google.com/macros/s/" + DEFAULT_SERVER + "/exec";
+
+const S = { cid: lsGet("club.cid"), ctok: lsGet("club.tok"), view: "loading", code: null, phone: "", data: null,
+  err: null, busy: false, form: {}, claimed: null, red: null, poll: null };
+
+function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+function lsSet(k, v){ try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch(e){} }
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (n, d = 0) => Number.isFinite(Number(n)) ? Number(n).toLocaleString("ru-RU", { maximumFractionDigits: d }) : "—";
+const pad = n => String(n).padStart(2, "0");
+const dstr = ms => { const d = new Date(ms); return `${d.getDate()}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
+const dtstr = ms => { const d = new Date(ms); return `${d.getDate()}.${pad(d.getMonth() + 1)} в ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const GIFT = '<svg viewBox="0 0 24 24" fill="none" stroke="#FF8A7A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8c-1.5-3-5-3.5-5-1.2C7 8 9 8 12 8Zm0 0c1.5-3 5-3.5 5-1.2C17 8 15 8 12 8Z"/></svg>';
+
+async function call(a, body){
+  let r;
+  try { r = await fetch(API, { method: "POST", body: JSON.stringify({ a, cid: S.cid, ctok: S.ctok, ...body }) }); }
+  catch(e){ throw new Error("Нет связи. Проверьте интернет и попробуйте ещё раз."); }
+  let j = null; try { j = await r.json(); } catch(e){}
+  if (!j) throw new Error("Сервер не ответил. Попробуйте через минуту.");
+  if (!j.ok){
+    if (j.error === "CLIENT_LOGIN"){ logoutLocal(); const e = new Error("Войдите ещё раз."); e.code = "login"; throw e; }
+    throw new Error(j.error || "Ошибка.");
+  }
+  return j.data;
+}
+function logoutLocal(){ S.cid = S.ctok = null; lsSet("club.cid", null); lsSet("club.tok", null); S.data = null; S.view = "phone"; }
+async function run(fn){
+  if (S.busy) return; S.busy = true; S.err = null; render();
+  try { await fn(); } catch(e){ S.err = e.message; }
+  S.busy = false; render();
+}
+const top0 = () => window.scrollTo(0, 0);
+
+/* ---------- экраны ---------- */
+function head(){
+  return `<div class="hero-bg short" aria-hidden="true"></div>
+  <div class="top"><div class="brand"><img class="logo" src="logo.png" alt="АГЗС · отчёты" width="188" height="48"></div>
+    ${S.cid && S.view === "home" ? `<button type="button" class="mini" data-act="logout">Выйти</button>` : ""}</div>`;
+}
+const errBox = () => S.err ? `<div class="msg bad" role="alert">${esc(S.err)}</div>` : "";
+function title(sub, t){ return `<div class="hero-title short"><span class="d">${esc(sub)}</span><h1>${esc(t)}</h1></div>`; }
+const codeNote = () => S.code ? `<div class="card notice"><div class="gift-hero">${GIFT}<span>Войдите или зарегистрируйтесь — и литры за эту заправку сразу зачислятся вам.</span></div></div>` : "";
+
+function phoneView(){
+  return `${title("1 литр в подарок за каждые 30 литров", "Бонусы АГЗС")}${codeNote()}
+  <form class="card" data-submit="phone" novalidate>
+    <div class="field"><label for="ph">Ваш номер телефона</label>
+      <input id="ph" class="txt num" data-f="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 927 123-45-67" value="${esc(S.form.ph || "")}"></div>
+    ${errBox()}
+    <button type="submit" class="btn btn-main" ${S.busy ? "disabled" : ""}>${S.busy ? "Проверяю…" : "Продолжить"}</button>
+  </form>${rulesCard()}`;
+}
+function loginView(){
+  return `${title(S.phone, "Вход")}${codeNote()}
+  <form class="card" data-submit="login" novalidate>
+    <div class="field"><label for="pin">ПИН-код</label>
+      <p class="hint" style="margin:0">4 цифры, которые вы придумали при регистрации.</p>
+      <input id="pin" class="meter" data-f="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" value="${esc(S.form.pin || "")}"></div>
+    ${errBox()}
+    <button type="submit" class="btn btn-main" ${S.busy ? "disabled" : ""}>${S.busy ? "Вхожу…" : "Войти"}</button>
+    <button type="button" class="link back" data-act="toPhone">← Другой номер</button>
+    <p class="hint" style="margin:0;font-size:15px">Забыли ПИН? Скажите оператору на заправке — владелец сбросит его.</p>
+  </form>`;
+}
+function newPinView(){
+  return `${title(S.phone, "Новый ПИН-код")}${codeNote()}
+  <form class="card" data-submit="newpin" novalidate>
+    <p class="hint" style="margin:0">Ваш ПИН сброшен. Придумайте новый — 4 цифры.</p>
+    <div class="field"><label for="p1">Новый ПИН</label><input id="p1" class="meter" data-f="p1" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(S.form.p1 || "")}"></div>
+    <div class="field"><label for="p2">Повторите ПИН</label><input id="p2" class="meter" data-f="p2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(S.form.p2 || "")}"></div>
+    ${errBox()}
+    <button type="submit" class="btn btn-main" ${S.busy ? "disabled" : ""}>${S.busy ? "Сохраняю…" : "Сохранить и войти"}</button>
+  </form>`;
+}
+function registerView(){
+  return `${title(S.phone, "Регистрация")}${codeNote()}
+  <form class="card" data-submit="register" novalidate>
+    <div class="field"><label for="nm">Как к вам обращаться</label>
+      <input id="nm" class="txt" data-f="nm" autocomplete="name" placeholder="Имя и фамилия" value="${esc(S.form.nm || "")}"></div>
+    <div class="field"><label for="p1">Придумайте ПИН-код</label>
+      <p class="hint" style="margin:0">4 цифры — для входа с другого телефона.</p>
+      <input id="p1" class="meter" data-f="p1" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(S.form.p1 || "")}"></div>
+    <div class="field"><label for="p2">Повторите ПИН</label>
+      <input id="p2" class="meter" data-f="p2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(S.form.p2 || "")}"></div>
+    <label class="consent"><input type="checkbox" id="cons" data-f="cons" ${S.form.cons ? "checked" : ""}>
+      <span>Согласен на обработку моих персональных данных (имя и номер телефона) владельцем сети газовых заправок для участия в бонусной программе. Согласие можно отозвать, сказав об этом на заправке.</span></label>
+    ${errBox()}
+    <button type="submit" class="btn btn-main" ${S.busy ? "disabled" : ""}>${S.busy ? "Регистрирую…" : "Зарегистрироваться"}</button>
+    <button type="button" class="link back" data-act="toPhone">← Другой номер</button>
+  </form>${rulesCard()}`;
+}
+function rulesCard(){
+  const r = (S.data && S.data.rules) || { rate: 30, minRedeem: 5, expireDays: 180 };
+  return `<div class="card"><div class="label">Как это работает</div><ol class="rules">
+    <li>После заправки оператор показывает QR-код — наведите на него камеру телефона.</li>
+    <li>За каждые ${fmt(r.rate)} л вы получаете 1 л в подарок. Остаток копится до следующего литра.</li>
+    <li>Бонусы копятся отдельно на каждой заправке и списываются только там же.</li>
+    <li>Списать можно от ${fmt(r.minRedeem)} л: нажмите «Списать литры» и покажите код оператору.</li>
+    <li>Если не заправляться на этой заправке ${fmt(r.expireDays)} дней, бонусы сгорают.</li>
+  </ol></div>`;
+}
+function homeView(){
+  const d = S.data;
+  if (!d) return `<div class="loading">Загрузка…</div>`;
+  const min = d.rules.minRedeem;
+  const cards = d.stations.length ? d.stations.map(s => {
+    const pct = Math.min(100, s.carry / d.rules.rate * 100);
+    return `<div class="card bal-card">
+      <div class="bal-top"><div><div class="st">${esc(s.name)}</div><div class="hint">заправка</div></div>
+        <div class="bal-num"><b class="num">${fmt(s.bal)}</b><span>л</span></div></div>
+      <div class="prog"><i style="width:${pct.toFixed(1)}%"></i></div>
+      <div class="prog-cap"><span>до следующего литра</span><span class="num">${fmt(s.carry, 1)} из ${fmt(d.rules.rate)} л</span></div>
+      ${s.expiresAt ? `<div class="burn">Бонусы сгорят ${dstr(s.expiresAt)}, если не заправляться здесь до этой даты.</div>` : ""}
+      ${s.burned ? `<div class="burn">Ранее сгорело: ${fmt(s.burned)} л</div>` : ""}
+      ${s.bal >= min
+        ? `<button type="button" class="btn btn-main" data-act="redeem" data-sid="${esc(s.sid)}" ${S.busy ? "disabled" : ""}>${GIFT.replace('stroke="#FF8A7A"', 'stroke="currentColor"').replace("<svg ", '<svg class="i" ')} Списать литры</button>`
+        : `<div class="hint" style="font-size:15px">Списать можно от ${fmt(min)} л.</div>`}
+    </div>`;
+  }).join("") : `<div class="card empty"><h2>Пока нет бонусов</h2><p class="hint" style="margin:0">После заправки попросите оператора показать QR-код для бонусов и наведите на него камеру.</p></div>`;
+  const hist = d.history.length ? `<div class="card"><div class="label">История</div><div class="hist">${d.history.map(h => {
+    const plus = h.bonus > 0, txt = h.type === "accrue" ? `Заправка ${fmt(h.liters, 2)} л` : h.type === "redeem" ? "Списание" : "Корректировка" + (h.note ? `: ${esc(h.note)}` : "");
+    return `<div><span>${txt}<small>${esc(h.station)} · ${dtstr(h.t)}</small></span><span class="${plus ? "plus" : h.bonus < 0 ? "minus" : "hint"} num">${h.bonus > 0 ? "+" : h.bonus < 0 ? "−" : ""}${fmt(Math.abs(h.bonus))} л</span></div>`;
+  }).join("")}</div></div>` : "";
+  return `${title("Здравствуйте, " + d.name.split(" ")[0], "Мои бонусы")}${errBox()}${cards}${hist}${rulesCard()}
+    <p class="hint" style="text-align:center;font-size:14px;margin:0">${esc(d.phone)}</p>`;
+}
+function claimedView(){
+  const c = S.claimed;
+  return `<div class="card done">
+    <div class="check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#06210F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1 style="font-size:30px">${c.bonus ? `+${fmt(c.bonus)} л в подарок` : "Литры зачислены"}</h1>
+    <p style="margin:0;font-size:19px">${esc(c.station)}: заправка ${fmt(c.liters, 2)} л</p>
+    <p class="hint" style="margin:0">На счёте <b class="num" style="color:var(--ink)">${fmt(c.bal)} л</b> · до следующего литра ${fmt(c.carry, 1)} из ${fmt(c.rate)} л</p>
+    <button type="button" class="btn btn-ok" data-act="home">Мои бонусы</button></div>`;
+}
+function redeemView(){
+  const r = S.red;
+  if (r.status === "used") return `<div class="card done">
+    <div class="check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#06210F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1 style="font-size:30px">Списано ${fmt(r.result.liters)} л</h1>
+    <p class="hint" style="margin:0">Осталось бонусов: <b class="num" style="color:var(--ink)">${fmt(r.result.bal)} л</b></p>
+    <button type="button" class="btn btn-ok" data-act="home">Готово</button></div>`;
+  if (r.status === "expired") return `<div class="card empty"><h2>Код устарел</h2><p class="hint" style="margin:0">Получите новый код и покажите оператору.</p>
+    <button type="button" class="btn btn-main" data-act="redeem" data-sid="${esc(r.sid)}">Получить новый код</button>
+    <button type="button" class="link" data-act="home">← Назад</button></div>`;
+  const left = Math.max(0, Math.round((r.exp - Date.now()) / 1000));
+  return `${title(r.station, "Списание бонусов")}
+  <div class="card code-card">
+    <div class="label">Покажите код оператору</div>
+    <div class="code-big num">${esc(r.code.slice(0, 3))} ${esc(r.code.slice(3))}</div>
+    <div class="hint">Действует ещё <b class="num" id="cLeft" style="color:var(--ink)">${Math.floor(left / 60)}:${pad(left % 60)}</b></div>
+    <div class="hint">Доступно: <b class="num" style="color:var(--ok)">${fmt(r.bal)} л</b> · можно списать от ${fmt((S.data && S.data.rules.minRedeem) || 5)} л</div>
+    <div class="qr-wait" style="display:flex;align-items:center;gap:10px;font-size:15px;color:var(--muted)"><span class="dot-pulse"></span>Ждём, когда оператор введёт код…</div>
+  </div>
+  <button type="button" class="btn btn-soft" data-act="home">Отмена</button>`;
+}
+function render(){
+  const app = document.getElementById("app");
+  const a = document.activeElement, fid = a && a.id;
+  const v = S.view;
+  const body = v === "phone" ? phoneView() : v === "login" ? loginView() : v === "register" ? registerView() : v === "newpin" ? newPinView()
+    : v === "claimed" ? claimedView() : v === "redeem" ? redeemView() : v === "home" ? homeView() : `<div class="loading">Загрузка…</div>`;
+  app.innerHTML = head() + body;
+  if (fid){ const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }
+}
+
+/* ---------- действия ---------- */
+async function loadHome(){ S.data = await call("clientState", {}); S.view = "home"; }
+async function claimPending(){
+  if (!S.code) return false;
+  const code = S.code; S.code = null;
+  try {
+    const r = await call("clientClaim", { code });
+    S.claimed = r.claimed; S.data = r.state; S.view = "claimed"; return true;
+  } catch(e){ if (e.code === "login"){ S.code = code; throw e; } S.err = e.message; return false; }
+}
+const A = {
+  logout(){ return run(async () => { try { await call("clientLogout", {}); } catch(e){} logoutLocal(); S.form = {}; }); },
+  toPhone(){ S.view = "phone"; S.err = null; S.form = { ph: S.form.ph }; },
+  home(){ stopPoll(); S.red = null; S.err = null; return run(loadHome); },
+  redeem(d){
+    return run(async () => {
+      const st = (S.data && S.data.stations.find(s => s.sid === d.sid)) || { name: "" };
+      const r = await call("clientRedeemCode", { sid: d.sid });
+      S.red = { ...r, sid: d.sid, station: st.name, status: "new" }; S.view = "redeem"; top0(); startPoll();
+    });
+  },
+};
+const SUBMIT = {
+  phone(){
+    const ph = String(S.form.ph || "").trim();
+    if (ph.replace(/\D/g, "").length < 10){ S.err = "Введите номер телефона полностью."; render(); return; }
+    return run(async () => {
+      const r = await call("clientCheck", { phone: ph });
+      S.phone = ph; S.view = r.needPin ? "newpin" : r.exists ? "login" : "register"; S.form.pin = ""; top0();
+    });
+  },
+  login(){
+    const pin = String(S.form.pin || "");
+    if (!/^\d{4}$/.test(pin)){ S.err = "ПИН — 4 цифры."; render(); return; }
+    return run(async () => {
+      const r = await call("clientLogin", { phone: S.phone, cpin: pin });
+      S.cid = r.cid; S.ctok = r.ctok; lsSet("club.cid", r.cid); lsSet("club.tok", r.ctok); S.form = {};
+      if (!(await claimPending())) await loadHome();
+      top0();
+    });
+  },
+  newpin(){
+    const f = S.form;
+    if (!/^\d{4}$/.test(f.p1 || "")){ S.err = "ПИН — 4 цифры."; render(); return; }
+    if (f.p1 !== f.p2){ S.err = "ПИН-коды не совпадают."; render(); return; }
+    return run(async () => {
+      const r = await call("clientSetPin", { phone: S.phone, cpin: f.p1 });
+      S.cid = r.cid; S.ctok = r.ctok; lsSet("club.cid", r.cid); lsSet("club.tok", r.ctok); S.form = {};
+      if (!(await claimPending())) await loadHome();
+      top0();
+    });
+  },
+  register(){
+    const f = S.form;
+    if (String(f.nm || "").trim().length < 2){ S.err = "Напишите, как к вам обращаться."; render(); return; }
+    if (!/^\d{4}$/.test(f.p1 || "")){ S.err = "ПИН — 4 цифры."; render(); return; }
+    if (f.p1 !== f.p2){ S.err = "ПИН-коды не совпадают."; render(); return; }
+    if (!f.cons){ S.err = "Отметьте согласие на обработку данных."; render(); return; }
+    return run(async () => {
+      const r = await call("clientRegister", { phone: S.phone, name: f.nm, cpin: f.p1, consent: true, code: S.code || "" });
+      S.cid = r.cid; S.ctok = r.ctok; lsSet("club.cid", r.cid); lsSet("club.tok", r.ctok); S.form = {};
+      if (!(await claimPending())) await loadHome();
+      top0();
+    });
+  },
+};
+function stopPoll(){ if (S.poll){ clearInterval(S.poll); S.poll = null; } }
+function startPoll(){
+  stopPoll();
+  S.poll = setInterval(async () => {
+    const r = S.red; if (!r || r.status !== "new"){ stopPoll(); return; }
+    const left = Math.max(0, Math.round((r.exp - Date.now()) / 1000));
+    const el = document.getElementById("cLeft"); if (el) el.textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
+    if (S.pollBusy) return; S.pollBusy = true;
+    try {
+      const st = await call("clientCodeStatus", { code: r.code });
+      if (st.status === "used"){ r.status = "used"; r.result = st.result; stopPoll(); try { S.data = await call("clientState", {}); } catch(e){} render(); }
+      else if (st.status === "expired" || left <= 0){ r.status = "expired"; stopPoll(); render(); }
+    } catch(e){} finally { S.pollBusy = false; }
+  }, 3000);
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const fn = A[b.dataset.act]; if (!fn) return;
+  const r = fn(b.dataset); if (!(r instanceof Promise)) render();
+});
+document.addEventListener("submit", e => {
+  const f = e.target.closest("form[data-submit]"); if (!f) return;
+  e.preventDefault(); const fn = SUBMIT[f.dataset.submit]; if (fn) fn();
+});
+document.addEventListener("input", e => {
+  const k = e.target.dataset && e.target.dataset.f; if (!k) return;
+  S.form[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+  if (S.err){ S.err = null; const m = document.querySelector('.msg.bad[role="alert"]'); if (m) m.remove(); }
+});
+document.addEventListener("change", e => { const k = e.target.dataset && e.target.dataset.f; if (k && e.target.type === "checkbox") S.form[k] = e.target.checked; });
+document.addEventListener("touchstart", () => {}, { passive: true });
+
+// Если кабинет уже открыт, а клиент сканирует новый QR — меняется только хвост адреса.
+window.addEventListener("hashchange", () => {
+  const m = /[#&]c=([A-Za-z0-9]+)/.exec(location.hash); if (!m) return;
+  S.code = m[1].toUpperCase(); history.replaceState(null, "", location.pathname);
+  if (!S.cid){ S.view = "phone"; render(); return; }
+  stopPoll(); S.red = null;
+  run(async () => { if (!(await claimPending())) await loadHome(); });
+});
+(async () => {
+  const m = /[#&]c=([A-Za-z0-9]+)/.exec(location.hash);
+  if (m){ S.code = m[1].toUpperCase(); history.replaceState(null, "", location.pathname); }
+  if (!S.cid){ S.view = "phone"; render(); return; }
+  render();
+  await run(async () => {
+    try { if (!(await claimPending())) await loadHome(); }
+    catch(e){ if (e.code !== "login") throw e; }
+  });
+})();
+})();
+</script>
+</body>
+</html>
