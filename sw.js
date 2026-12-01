@@ -50,8 +50,29 @@ self.addEventListener("notificationclick", e => {
   })());
 });
 
-// Страницу приложения всегда сверяем с сайтом, чтобы обновления приходили сразу, а не через 10 минут.
+// Быстрое открытие: страницу и картинки отдаём из памяти телефона сразу, а свежие версии скачиваем фоном.
+// Новую версию приложения страница замечает сама (version.json) и перезагружается на неё.
+const SHELL = "agzs-shell-v1";
+const STATIC = /\.(?:png|jpg|jpeg|svg|js|json|webp)$/i;
+async function fromNet(req, key, cache){
+  const r = await fetch(req, { cache: "no-cache" });
+  if (r && r.ok) await cache.put(key, r.clone());
+  return r;
+}
 self.addEventListener("fetch", e => {
-  if (e.request.mode !== "navigate") return;
-  e.respondWith(fetch(e.request, { cache: "no-cache" }).catch(() => fetch(e.request)));
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || /(?:version\.json|sw\.js)$/.test(url.pathname)) return;
+  const isPage = req.mode === "navigate", isStatic = STATIC.test(url.pathname);
+  if (!isPage && !isStatic) return;
+  const key = url.origin + url.pathname;
+  e.respondWith((async () => {
+    const cache = await caches.open(SHELL);
+    if (isPage && url.searchParams.has("v")) return fromNet(req, key, cache).catch(() => cache.match(key));   // переход на новую версию
+    const hit = await cache.match(key);
+    const net = fromNet(req, key, cache);
+    if (hit){ e.waitUntil(net.catch(() => {})); return hit; }
+    return net;
+  })());
 });

@@ -173,6 +173,8 @@ svg.i{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:
 .status{display:flex;flex-direction:column;gap:6px;font-size:17px}
 .status b{font-weight:700}
 .sync{font-size:14px;color:var(--muted);text-align:center}
+.hero-title .upd{display:inline-flex;align-items:center;gap:6px;margin-left:8px;opacity:.75}
+.hero-title .upd .dot-pulse{display:inline-block;width:7px;height:7px}
 .notice{border:1px solid rgba(232,55,44,.5);background:linear-gradient(180deg,rgba(232,55,44,.14),rgba(232,55,44,.06))}
 .notice h2{font-size:21px}
 .okline{font-size:15px;color:var(--ok);text-align:center}
@@ -396,7 +398,7 @@ async function call(a, body){
   }
   return j.data;
 }
-function logoutLocal(){ S.cid = S.ctok = null; lsSet("club.cid", null); lsSet("club.tok", null); S.data = null; S.view = "phone"; }
+function logoutLocal(){ lsSet("club.cache", null); S.cid = S.ctok = null; lsSet("club.cid", null); lsSet("club.tok", null); S.data = null; S.view = "phone"; }
 async function run(fn){
   if (S.busy) return; S.busy = true; S.err = null; render();
   try { await fn(); } catch(e){ S.err = e.message; }
@@ -538,13 +540,16 @@ function render(){
 }
 
 /* ---------- действия ---------- */
-async function loadHome(){ S.data = await call("clientState", {}); S.view = "home"; }
+async function loadHome(){ S.data = await call("clientState", {}); S.view = "home"; saveCache(); }
+/* Последний баланс храним в телефоне: кабинет открывается сразу, свежие цифры догружаются фоном. */
+function saveCache(){ try { if (S.data) localStorage.setItem("club.cache", JSON.stringify({ cid: S.cid, t: Date.now(), data: S.data })); } catch(e){} }
+function readCache(){ try { const c = JSON.parse(localStorage.getItem("club.cache") || "null"); return c && c.cid === S.cid ? c : null; } catch(e){ return null; } }
 async function claimPending(){
   if (!S.code) return false;
   const code = S.code; S.code = null;
   try {
     const r = await call("clientClaim", { code });
-    S.claimed = r.claimed; S.data = r.state; S.view = "claimed"; return true;
+    S.claimed = r.claimed; S.data = r.state; S.view = "claimed"; saveCache(); return true;
   } catch(e){ if (e.code === "login"){ S.code = code; throw e; } S.err = e.message; return false; }
 }
 const A = {
@@ -647,7 +652,11 @@ window.addEventListener("hashchange", () => {
 (async () => {
   const m = /[#&]c=([A-Za-z0-9]+)/.exec(location.hash);
   if (m){ S.code = m[1].toUpperCase(); history.replaceState(null, "", location.pathname); }
+  // фоновый помощник для быстрого открытия — только если на этом телефоне его ещё нет
+  if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration().then(r => { if (!r) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => {}); }).catch(() => {});
   if (!S.cid){ S.view = "phone"; render(); return; }
+  const c = readCache();
+  if (c && !S.code){ S.data = c.data; S.view = "home"; }
   render();
   await run(async () => {
     try { if (!(await claimPending())) await loadHome(); }

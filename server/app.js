@@ -5,7 +5,7 @@
  */
 
 /* ======== НАСТРОЙКИ ======== */
-const APP_VERSION = '01.12.2026 14:49';
+const APP_VERSION = '01.12.2026 16:26';
 const OWNER_PIN_DEFAULT = '1234';    // используется, только если PIN ещё не сохранён загрузчиком
 const OPERATOR_PIN = '704747';       // код входа для операторов (можно поменять в приложении)
 const TZ = 'Europe/Samara';          // часовой пояс заправок
@@ -179,9 +179,11 @@ function book_() {
   const id = p.getProperty('SS_ID');
   if (id) { try { SS_ = SpreadsheetApp.openById(id); } catch (e) { SS_ = null; } }
   if (!SS_) { SS_ = SpreadsheetApp.create(APP + ' — данные'); p.setProperty('SS_ID', SS_.getId()); }
-  ensureSheets_(SS_);
+  // листы проверяем, только когда поменялся их состав, а не при каждом запросе — так сервер отвечает быстрее
+  if (p.getProperty('SCHEMA') !== schema_()) { ensureSheets_(SS_); p.setProperty('SCHEMA', schema_()); }
   return SS_;
 }
+const schema_ = () => Object.keys(NAMES).map(k => NAMES[k] + ':' + HEAD[k].length).join('|');
 function ensureSheets_(ss) {
   let created = false;
   const st0 = ss.getSheetByName(NAMES.st);
@@ -204,10 +206,19 @@ function ensureSheets_(ss) {
     if (Object.values(NAMES).indexOf(sh.getName()) < 0 && sh.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sh);
   });
 }
-function sheet_(k) { return book_().getSheetByName(NAMES[k]); }
+/* Листы и их содержимое читаем один раз за запрос; запись через sheet_() сбрасывает прочитанное. */
+const SH_ = {}, MEMO_ = {};
+function sh_(k) {
+  if (SH_[k]) return SH_[k];
+  let s = book_().getSheetByName(NAMES[k]);
+  if (!s) { ensureSheets_(book_()); s = book_().getSheetByName(NAMES[k]); }   // лист удалили вручную — создадим заново
+  return (SH_[k] = s);
+}
+function sheet_(k) { delete MEMO_[k]; return sh_(k); }
 function values_(k) {
-  const sh = sheet_(k), n = sh.getLastRow();
-  return n < 2 ? [] : sh.getRange(2, 1, n - 1, HEAD[k].length).getValues();
+  if (MEMO_[k]) return MEMO_[k];
+  const sh = sh_(k), n = sh.getLastRow();
+  return (MEMO_[k] = n < 2 ? [] : sh.getRange(2, 1, n - 1, HEAD[k].length).getValues());
 }
 function writeRow_(k, row, values) {
   const sh = sheet_(k);

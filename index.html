@@ -174,6 +174,8 @@ svg.i{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:
 .status{display:flex;flex-direction:column;gap:6px;font-size:17px}
 .status b{font-weight:700}
 .sync{font-size:14px;color:var(--muted);text-align:center}
+.hero-title .upd{display:inline-flex;align-items:center;gap:6px;margin-left:8px;opacity:.75}
+.hero-title .upd .dot-pulse{display:inline-block;width:7px;height:7px}
 .notice{border:1px solid rgba(232,55,44,.5);background:linear-gradient(180deg,rgba(232,55,44,.14),rgba(232,55,44,.06))}
 .notice h2{font-size:21px}
 .okline{font-size:15px;color:var(--ok);text-align:center}
@@ -351,7 +353,7 @@ const SLOTS = [
   { id: "18", label: "Вечер", time: "18:00", due: 18 },
   { id: "22", label: "Ночь",  time: "22:00", due: 22 },
 ];
-const APP_BUILD = "01.12.2026 14:49";
+const APP_BUILD = "01.12.2026 16:26";
 /** Если на сайте лежит новая версия, а браузер показал сохранённую старую — перезагрузиться на свежую. */
 async function checkUpdate(){
   try {
@@ -520,7 +522,7 @@ async function call(fn, ...args){
   if (!j) throw new Error("Сервер не ответил. Проверьте адрес сервера или попробуйте позже.");
   if (!j.ok){
     if (j.error === "NEED_LOGIN" || j.error === "REVOKED"){
-      setTok(null); S.ready = false;
+      setTok(null); S.ready = false; S.stale = false; clearCache();
       if (j.error === "REVOKED") S.revoked = true;
       const e = new Error(j.error === "REVOKED" ? "Владелец отключил этот телефон от приложения." : "Нужно войти заново."); e.code = j.error; throw e;
     }
@@ -533,7 +535,7 @@ function errText(e){
   if (!m || /network|Failed to fetch|timeout|HTTP 0/i.test(m)) return "Нет связи. Проверьте интернет и нажмите ещё раз.";
   return m.replace(/^(?:[A-Za-z]*Error|Exception):\s*/, "");
 }
-function applyState(st){
+function applyState(st, fromCache){
   if (!st) return;
   S.stations = (st.stations || []).sort((a,b) => (a.createdAt||0) - (b.createdAt||0));
   S.reports = st.reports || []; S.deliveries = st.deliveries || [];
@@ -543,10 +545,22 @@ function applyState(st){
   if (st.biz !== undefined){ S.biz = st.biz; S.bizHistory = st.bizHistory || []; if (!S.bizDraft && S.biz) S.bizDraft = JSON.parse(JSON.stringify(S.biz)); }
   if (st.mySid && !S.owner){ S.sid = st.mySid; lsSet("agzs.sid", S.sid); }
   S.ready = true; S.loadErr = null; S.lastSync = Date.now();
+  if (!fromCache){ S.stale = false; saveCache(); }
 }
+/* Последние данные храним в телефоне: при открытии показываем их сразу, а свежие догружаем фоном. */
+const cacheKey = () => S.owner ? "o" : "op:" + S.dev;
+function saveCache(){
+  if (S.demo || !S.ready) return;
+  const st = { stations: S.stations, reports: S.reports, deliveries: S.deliveries, vapid: S.vapid, bonusDays: S.bonusDays, devices: S.devices, biz: S.biz, bizHistory: S.bizHistory, mySid: S.owner ? undefined : S.sid };
+  try { localStorage.setItem("agzs.cache", JSON.stringify({ k: cacheKey(), t: Date.now(), st, settings: S.owner ? S.settings : null })); } catch(e){}
+}
+function readCache(k){
+  try { const c = JSON.parse(localStorage.getItem("agzs.cache") || "null"); return c && c.k === k ? c : null; } catch(e){ return null; }
+}
+function clearCache(){ lsSet("agzs.cache", null); lsSet("agzs.loy", null); }
 async function refresh(){
   if (!S.owner && !S.tok){ render(); return; }
-  try { applyState(await call("getState")); }
+  try { const st = await call("getState"); applyState(st); }
   catch(e){ if (!e.code && !S.ready) S.loadErr = errText(e); }
   render();
 }
@@ -705,7 +719,8 @@ function header(){
   return `<div class="top"><div class="brand"><img class="logo" src="logo.png" alt="АГЗС · отчёты" width="188" height="48"></div>${ownerBtns}</div>${seg}${banner}`;
 }
 function heroTitle(sub, title, short){
-  return `<div class="hero-title${short ? " short" : ""}"><span class="d">${esc(sub)}</span><h1>${esc(title)}</h1></div>`;
+  const upd = S.stale && S.owner ? ` <span class="upd"><span class="dot-pulse"></span>обновляю</span>` : "";
+  return `<div class="hero-title${short ? " short" : ""}"><span class="d">${esc(sub)}${upd}</span><h1>${esc(title)}</h1></div>`;
 }
 let lastView = null;
 const NAV = [["home", "Сводка"], ["stations", "Заправки"], ["analytics", "Аналитика"], ["clients", "Клиенты"], ["biz", "Оборот"]];
@@ -799,6 +814,7 @@ function operatorView(){
 }
 function syncLine(){
   if (!S.lastSync) return "";
+  if (S.stale) return `<div class="sync"><span class="dot-pulse" style="display:inline-block;width:8px;height:8px;vertical-align:middle;margin-right:6px"></span>Показаны данные от ${timeStr(new Date(S.lastSync))} · обновляю…</div>`;
   return `<div class="sync">Обновлено в ${timeStr(new Date(S.lastSync))} · <button type="button" class="link" style="font-size:14px;min-height:0;padding:0" data-act="reload">обновить</button></div>`;
 }
 function calcHtml(b, morning){
@@ -1536,7 +1552,10 @@ const A = {
   slot(d){ S.opSlot = d.slot; S.form.liters = S.form.tank = S.form.cash = S.form.card = ""; S.confirm = null; S.err = null; },
   nav(d){ S.view = d.v; S.mode = "owner"; S.err = null; S.note = null; S.confirm = null; S.form = {}; top0();
     if (d.v === "settings") return run(async () => { S.settings = await call("getSettings", S.pin); });
-    if (d.v === "clients") return run(async () => { S.loy = await call("loyOwner", S.pin); }); },
+    if (d.v === "clients"){
+      if (!S.loy){ try { S.loy = JSON.parse(localStorage.getItem("agzs.loy") || "null"); } catch(e){} }
+      return run(async () => { S.loy = await call("loyOwner", S.pin); try { localStorage.setItem("agzs.loy", JSON.stringify(S.loy)); } catch(e){} });
+    } },
   anPer(d){ S.anPer = d.p; },
   loySid(d){ S.loySid = d.sid || null; },
   loyReload(){ return run(async () => { S.loy = await call("loyOwner", S.pin); applyState(await call("getState")); }); },
@@ -1575,7 +1594,7 @@ const A = {
   add(){ S.view = "add"; S.form = {}; S.err = null; top0(); },
   settings(){ S.view = "settings"; S.form = {}; S.err = null; S.note = null; top0();
     return run(async () => { S.settings = await call("getSettings", S.pin); }); },
-  logout(){ S.pin = null; lsSet("agzs.pin", null); setTok(null); S.owner = false; S.settings = null; S.ready = false; S.mode = "operator"; S.view = "home"; S.opl = { step: "code", code: "", stations: [] }; top0(); },
+  logout(){ clearCache(); S.pin = null; lsSet("agzs.pin", null); setTok(null); S.owner = false; S.settings = null; S.ready = false; S.mode = "operator"; S.view = "home"; S.opl = { step: "code", code: "", stations: [] }; top0(); },
   opBack(){ S.view = "home"; S.opl = { step: "code", code: "", stations: [] }; S.err = null; top0(); },
   opPick(d){
     const who = (S.form.who || "").trim();
@@ -1891,11 +1910,27 @@ const Demo = {
   render();
   if (!S.demo) checkUpdate();
   if (!S.api) return;
-  if (S.pin){
-    try { const res = await call("ownerLogin", S.pin); S.settings = res; if (res.tok) setTok(res.tok); S.owner = true; S.mode = "owner"; }
-    catch(e){ if (/PIN/.test(errText(e))){ S.pin = null; lsSet("agzs.pin", null); } }
+  // 1) сразу показываем то, что видели в прошлый раз
+  if (S.pin || S.tok){
+    const c = readCache(S.pin ? "o" : "op:" + S.dev);
+    if (c){
+      if (S.pin){ S.owner = true; S.mode = "owner"; if (c.settings) S.settings = c.settings; }
+      applyState(c.st, true); S.lastSync = c.t; S.stale = true; render();
+    }
   }
-  await registerSW();
+  // 2) проверка PIN и свежие данные — одновременно, а не по очереди
+  if (S.pin){
+    S.owner = true; S.mode = "owner";
+    const login = call("ownerLogin", S.pin).then(res => { S.settings = res; if (res.tok) setTok(res.tok); })
+      .catch(e => { if (/PIN/.test(errText(e))){ S.pin = null; lsSet("agzs.pin", null); clearCache(); S.owner = false; S.mode = "operator"; S.ready = false; S.stale = false; } });
+    await Promise.all([login, refresh()]);
+    await registerSW(); S.push = pushStatus(); render();
+    if (S.push === "on") quietSync();
+    return;
+  }
+  const swP = registerSW();
+  if (S.tok){ await Promise.all([swP, refresh()]); S.push = pushStatus(); render(); if (S.push === "on") quietSync(); return; }
+  await swP;
   S.push = pushStatus();
   if (!S.owner && !S.tok){
     if (S.usingDefault){   // проверим, что встроенный адрес сервера отвечает
